@@ -150,6 +150,14 @@
   .achievement-line::before{grid-column:1;grid-row:1}
   .achievement-break{grid-column:2;grid-row:1;white-space:normal}
   .achievement-tail{grid-column:2;grid-row:2;display:block;padding-left:0}
+
+  html[data-device="mobile"] .achievement-year{
+    --achievement-label-left:2px;
+    grid-template-columns:46px 18px minmax(0,1fr);
+  }
+  html[data-device="mobile"] .achievement-rail{left:46px;width:18px}
+  html[data-device="mobile"] .achievement-items{padding-left:6px}
+  html[data-device="mobile"] .achievement-line{column-gap:6px}
 }
 @media(prefers-reduced-motion:reduce){
   .achievements *{scroll-behavior:auto !important}

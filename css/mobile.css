@@ -720,10 +720,15 @@
                 color: #3498db;
             }
 
+            #About,
+            #Articles {
+                --home-box-width: calc(100% - 8px);
+            }
+
             #About {
-                width: 92%;
+                width: var(--home-box-width);
                 max-width: none;
-                padding: 20px 15px; 
+                padding: 20px 10px;
                 margin: 0 auto 48px; 
             }
 
@@ -779,6 +784,10 @@
                 padding: 20px 15px; 
                 margin: 0 auto 48px; 
                 text-align: center;
+            }
+
+            #Articles {
+                width: var(--home-box-width);
             }
 
             #Articles h1,
