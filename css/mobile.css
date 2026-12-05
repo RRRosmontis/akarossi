@@ -722,13 +722,13 @@
 
             #About,
             #Articles {
-                --home-box-width: calc(100% - 8px);
+                --home-box-width: calc(100% - 16px);
             }
 
             #About {
                 width: var(--home-box-width);
                 max-width: none;
-                padding: 20px 10px;
+                padding: 20px 14px;
                 margin: 0 auto 48px; 
             }
 
@@ -788,6 +788,7 @@
 
             #Articles {
                 width: var(--home-box-width);
+                padding-inline: 18px;
             }
 
             #Articles h1,
