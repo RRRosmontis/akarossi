@@ -231,7 +231,9 @@
             white-space: nowrap;
             font-size: 0.72em;
             color: #888;
-            min-height: 1.1em;
+            line-height: 1.2;
+            height: 1.2em;
+            flex-shrink: 0;
         }
 
 
