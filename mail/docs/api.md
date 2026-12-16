@@ -54,7 +54,7 @@ Authorization: Bearer <API_KEY>
 ```json
 {
   "from": "no-reply@akaros.si",
-  "from_name": "Akaros Mail",
+  "from_name": "Rossi Mail",
   "to": ["recipient@example.com"],
   "cc": [],
   "bcc": [],
