@@ -2,8 +2,10 @@
   'use strict';
 
   const DEFAULT_API_BASE = 'https://api.mail.akaros.si';
-  const KEY_STORAGE = 'akaros-mail-api-key';
-  const BASE_STORAGE = 'akaros-mail-api-base';
+  const KEY_STORAGE = 'rossi-mail-api-key';
+  const BASE_STORAGE = 'rossi-mail-api-base';
+  const LEGACY_KEY_STORAGE = 'akaros-mail-api-key';
+  const LEGACY_BASE_STORAGE = 'akaros-mail-api-base';
   const MAX_ATTACHMENTS_SIZE = 10 * 1024 * 1024;
   const FOLDER_LABELS = {
     inbox: '收件箱',
@@ -75,6 +77,15 @@
   function storageRemove(key) {
     try { localStorage.removeItem(key); } catch { /* Storage can be unavailable. */ }
   }
+
+  function migrateStorage(legacyKey, currentKey) {
+    const legacyValue = storageGet(legacyKey);
+    if (legacyValue === null) return;
+    if (storageGet(currentKey) === null) storageSet(currentKey, legacyValue);
+    storageRemove(legacyKey);
+  }
+  migrateStorage(LEGACY_KEY_STORAGE, KEY_STORAGE);
+  migrateStorage(LEGACY_BASE_STORAGE, BASE_STORAGE);
 
   const entryUrl = new URL(window.location.href);
   if (entryUrl.searchParams.has('key')) {
