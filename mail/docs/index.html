@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Akaros Mail API</title>
+  <title>Rossi Mail API</title>
   <meta property="og:site_name" content="RRRosmontis">
   <style>
     :root { color-scheme: light; --bg:#f5f8fa; --card:rgba(255,255,255,.82); --ink:#2c3e50; --muted:#66737e; --blue:#2586c5; --line:rgba(44,62,80,.12); --code:#eef3f6; }
@@ -16,7 +16,7 @@
 <body>
 <main>
   <header>
-    <h1>Akaros Mail API</h1>
+    <h1>Rossi Mail API</h1>
     <div class="muted"><code>https://api.mail.akaros.si</code></div>
     <div class="links"><a href="api.md">Markdown 源文件</a><a href="../">返回 Webmail</a></div>
     <nav class="nav"><a href="#auth">认证</a><a href="#mail">邮件</a><a href="#routing">转发</a><a href="#mcp">MCP</a><a href="#limits">限制</a></nav>
@@ -131,7 +131,7 @@
     <p>支持 <code>initialize</code>、版本协商、<code>ping</code>、<code>tools/list</code>、<code>tools/call</code> 和通知；协议版本为 2024-11-05、2025-03-26、2025-06-18、2025-11-25、2026-07-28。</p>
     <pre><code>{
   "mcpServers": {
-    "akaros-mail": {
+    "rossi-mail": {
       "type": "http",
       "url": "https://api.mail.akaros.si/mcp",
       "headers": {"Authorization":"Bearer &lt;API_KEY&gt;"}
@@ -157,7 +157,7 @@
       <li>API 不返回 Cloudflare、Brevo 或其他账户密钥。</li>
     </ul>
   </section>
-  <footer>Akaros Mail API</footer>
+  <footer>Rossi Mail API</footer>
 </main>
 </body>
 </html>

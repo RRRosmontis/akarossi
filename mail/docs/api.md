@@ -1,4 +1,4 @@
-# Akaros Mail API
+# Rossi Mail API
 
 Base URL：`https://api.mail.akaros.si`
 
@@ -139,7 +139,7 @@ SMTP 失败时返回 `502`，D1 中保留 `failed` 记录。
 
 ## Email Routing API
 
-所有转发规则均支持双份留存：底层规则指向 `akaros-mail-api` Worker，邮件先保存到 D1，再通过 `message.forward()` 转发。Cloudflare 控制台显示 Worker 是预期行为。转发失败不会删除已保存的 Webmail 副本。
+所有转发规则均支持双份留存：底层规则指向 `rossi-mail-api` Worker，邮件先保存到 D1，再通过 `message.forward()` 转发。Cloudflare 控制台显示 Worker 是预期行为。转发失败不会删除已保存的 Webmail 副本。
 
 ### 路由状态
 
@@ -213,7 +213,7 @@ Cloudflare 会向目标邮箱发送验证邮件。Webmail 不展示已有验证�
 ```json
 {
   "mcpServers": {
-    "akaros-mail": {
+    "rossi-mail": {
       "type": "http",
       "url": "https://api.mail.akaros.si/mcp",
       "headers": {"Authorization": "Bearer <API_KEY>"}
