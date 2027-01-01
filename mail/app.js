@@ -1102,73 +1102,79 @@
     const cfInfo = routing.cf_routing || {};
     const cfBad = cfInfo.catch_all_enabled === false || cfInfo.zone_enabled === false || (cfInfo.catch_all_action && cfInfo.catch_all_action !== 'worker');
 
-    dom.routingContent.innerHTML = `<div class="routing-header"><div><span class="eyebrow">// SETTINGS</span><h2>邮箱设置</h2></div><span class="badge ${policy.enabled ? 'ok' : 'off'}">${policy.enabled ? '默认转发已启用' : '外部转发已停用（仅留信）'}</span></div>
-      ${destinationDatalistHtml()}
-      ${cfBad ? `<div class="route-help error">提示：Cloudflare 入口投递当前异常（zone_enabled=${esc(String(cfInfo.zone_enabled))}, catch_all=${esc(String(cfInfo.catch_all_enabled))} / ${esc(String(cfInfo.catch_all_action || ''))}）。正常情况下 Cloudflare catch-all 应保持开启并投递到 Worker。</div>` : ''}
-      <div class="route-grid">
-        ${canManageCatchAll ? `<section class="route-card wide">
-          <h3>默认转发规则</h3>
-          <form class="route-form catch-all-form" data-form="catch-all">
+    const forwardBlocks = [];
+    if (canManageCatchAll) {
+      forwardBlocks.push(`
+            <h3>默认转发规则</h3>
+            <form class="route-form catch-all-form" data-form="catch-all">
             <label class="route-check"><input name="enabled" type="checkbox" ${policy.enabled ? 'checked' : ''}>启用</label>
             <label class="route-field">处理方式<select name="action" data-action-select>
-              <option value="worker" ${action === 'worker' ? 'selected' : ''}>按转发规则处理</option>
-              <option value="forward" ${action === 'forward' ? 'selected' : ''}>转发到指定地址</option>
-              <option value="drop" ${action === 'drop' ? 'selected' : ''}>丢弃</option>
+            <option value="worker" ${action === 'worker' ? 'selected' : ''}>按转发规则处理</option>
+            <option value="forward" ${action === 'forward' ? 'selected' : ''}>转发到指定地址</option>
+            <option value="drop" ${action === 'drop' ? 'selected' : ''}>丢弃</option>
             </select></label>
             <label class="route-field" data-destination-field ${action !== 'forward' ? 'hidden' : ''}>目标地址<input name="destination" type="email" list="verified-destinations" value="${esc(catchDestination)}" ${action === 'forward' ? 'required' : ''}></label>
             <button class="button primary" type="submit">保存</button>
-          </form>
-          <div class="route-help" style="margin-top:12px;margin-bottom:0">
+            </form>
+            <div class="route-help" style="margin-top:12px;margin-bottom:0">
             <strong>说明：</strong>这里的「启用」只控制外部转发，不会关闭 Cloudflare 收信入口（catch-all 始终投递到 Worker）。<br>
             · 不勾选「启用」：仅留信到 Rossi Mail，不进行外部转发。<br>
             · 勾选「启用」+「按转发规则处理」：按下方已启用的地址规则转发；下方规则全部停用时仅留信不转发。<br>
             · 勾选「启用」+「转发到指定地址」：未命中下方启用规则的邮件，留信同时额外转发到指定地址。<br>
             · 勾选「启用」+「丢弃」：未命中下方启用规则的邮件直接丢弃（不保存、不同步）。
-          </div>
-        </section>` : ''}
-
-        ${canManageCatchAll ? `<section class="route-card wide">
-          <form class="route-form inline" data-form="admin-mailbox" style="align-items:end">
+            </div>
+          `);
+      forwardBlocks.push(`
+            <form class="route-form inline" data-form="admin-mailbox" style="align-items:end">
             <label class="route-check"><input name="admin_enabled" type="checkbox" ${adminEnabled ? 'checked' : ''}><strong>启用管理员邮箱</strong></label>
             <button class="button primary" type="submit" style="margin-left:auto">保存</button>
-          </form>
-          <div class="route-help" style="margin-top:10px;margin-bottom:0">
+            </form>
+            <div class="route-help" style="margin-top:10px;margin-bottom:0">
             勾选（默认，当前状态）：所有正常留存的邮件都会投递到管理员邮箱 <strong>admin@akaros.si</strong>（即外置 IMAP / Apple Mail 桥账户）。<br>
             取消勾选并保存：之后新收到的正常邮件只留在 Rossi Mail 网页邮箱（外部转发规则照常执行），<strong>不再投递到 IMAP 收件箱</strong>。已同步到 IMAP 的邮件在网页移动时会随双向同步调整。
-          </div>
-        </section>` : ''}
-
-        <section class="route-card wide">
-          <div class="route-card-head"><h3>收件地址转发规则</h3><span class="count">${rules.length}</span></div>
-          <p class="route-note" style="margin-bottom:12px">每条启用规则只作用于对应收件地址（目标邮箱需已在 Cloudflare 验证）。命中时保留本邮箱副本并同步管理员邮箱，同时额外转发到目标地址。</p>
-          <div class="rule-list">${rules.length ? rules.map((rule) => {
+            </div>
+          `);
+    }
+    forwardBlocks.push(`
+            <div class="route-card-head"><h3>收件地址转发规则</h3><span class="count">${rules.length}</span></div>
+            <p class="route-note" style="margin-bottom:12px">每条启用规则只作用于对应收件地址（目标邮箱需已在 Cloudflare 验证）。命中时保留本邮箱副本并同步管理员邮箱，同时额外转发到目标地址。</p>
+            <div class="rule-list">${rules.length ? rules.map((rule) => {
             const ruleAction = routingAction(rule);
             const target = actionDestination(ruleAction) || (ruleAction.type === 'worker' ? '按规则处理' : ruleAction.type || '');
             const address = routingRuleAddress(rule);
             return `<div class="rule-item">
-              <div class="rule-address" title="${esc(address)}">${esc(address || '(无地址)')}${rule.name ? `<span class="rule-name">${esc(rule.name)}</span>` : ''}</div>
-              <div class="rule-target" title="${esc(target)}">${esc(target)}</div>
-              <button class="button subtle rule-toggle" type="button" data-action="rule-toggle" data-rule-id="${esc(rule.id)}" data-enabled="${rule.enabled ? '1' : '0'}">${rule.enabled ? '停用' : '启用'}</button>
-              <button class="icon-button rule-delete" type="button" data-action="rule-delete" data-rule-id="${esc(rule.id)}" title="删除" aria-label="删除">${icon('trash')}</button>
+            <div class="rule-address" title="${esc(address)}">${esc(address || '(无地址)')}${rule.name ? `<span class="rule-name">${esc(rule.name)}</span>` : ''}</div>
+            <div class="rule-target" title="${esc(target)}">${esc(target)}</div>
+            <button class="button subtle rule-toggle" type="button" data-action="rule-toggle" data-rule-id="${esc(rule.id)}" data-enabled="${rule.enabled ? '1' : '0'}">${rule.enabled ? '停用' : '启用'}</button>
+            <button class="icon-button rule-delete" type="button" data-action="rule-delete" data-rule-id="${esc(rule.id)}" title="删除" aria-label="删除">${icon('trash')}</button>
             </div>`;
-          }).join('') : '<div class="empty-state">无规则</div>'}</div>
-          <form class="route-form rule-form" data-form="add-rule">
+            }).join('') : '<div class="empty-state">无规则</div>'}</div>
+            <form class="route-form rule-form" data-form="add-rule">
             <label class="route-field">地址<input name="address" type="email" placeholder="x@akaros.si" value="${esc(accountAddress)}" ${accountOnly ? 'readonly' : ''} required></label>
             <label class="route-field">目标地址<input name="destination" type="email" list="verified-destinations" required></label>
             <label class="route-field">名称<input name="name" type="text"></label>
             <label class="route-check"><input name="enabled" type="checkbox" checked>启用</label>
             <button class="button primary" type="submit">添加</button>
-          </form>
-        </section>
-
-        ${canManageCatchAll ? `<section class="route-card wide">
-          <h3>添加目标地址</h3>
-          <form class="route-form inline route-destination-form" data-form="add-destination">
+            </form>
+          `);
+    if (canManageCatchAll) {
+      forwardBlocks.push(`
+            <h3>添加目标地址</h3>
+            <form class="route-form inline route-destination-form" data-form="add-destination">
             <label class="route-field">邮箱<input name="email" type="email" required></label>
             <button class="button primary" type="submit">添加</button>
-          </form>
-          <p class="route-note">添加新目标地址时 Cloudflare 会向该邮箱发送验证邮件，验证通过后才能作为外部转发目标。</p>
-        </section>` : ''}
+            </form>
+            <p class="route-note">添加新目标地址时 Cloudflare 会向该邮箱发送验证邮件，验证通过后才能作为外部转发目标。</p>
+          `);
+    }
+
+    dom.routingContent.innerHTML = `<div class="routing-header"><div><span class="eyebrow">// SETTINGS</span><h2>邮箱设置</h2></div><span class="badge ${policy.enabled ? 'ok' : 'off'}">${policy.enabled ? '默认转发已启用' : '外部转发已停用（仅留信）'}</span></div>
+      ${destinationDatalistHtml()}
+      ${cfBad ? `<div class="route-help error">提示：Cloudflare 入口投递当前异常（zone_enabled=${esc(String(cfInfo.zone_enabled))}, catch_all=${esc(String(cfInfo.catch_all_enabled))} / ${esc(String(cfInfo.catch_all_action || ''))}）。正常情况下 Cloudflare catch-all 应保持开启并投递到 Worker。</div>` : ''}
+      <div class="route-grid">
+        <div class="route-card wide" id="forwarding-combined">
+          ${forwardBlocks.join('<div style="border-top:1px solid var(--line);margin:18px 0 16px"></div>')}
+        </div>
 
         ${canManageCatchAll ? renderSmtpCard() + renderSemanticCard() : ''}<section class="route-card wide" id="filter-rules-section">
           <div class="route-card-head">
