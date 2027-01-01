@@ -150,6 +150,8 @@
     filterRulesError: '',
     smtp: null,
     smtpError: '',
+    addressStats: null,
+    addressStatsError: '',
     filterDraft: null,
     filterPreview: null,
     composeFiles: [],
@@ -1053,6 +1055,26 @@
     </section>`;
   }
 
+  function renderAddressStatsCard() {
+    const data = state.addressStats;
+    const rows = data && Array.isArray(data.stats) ? data.stats : [];
+    let bodyHtml = '';
+    if (state.addressStatsError) {
+      bodyHtml = `<div class="route-help error">统计加载失败：${esc(state.addressStatsError)} <button type="button" class="text-button" data-action="retry-routing">重试</button></div>`;
+    } else if (!data) {
+      bodyHtml = '<div class="loading-state">统计加载中…</div>';
+    } else {
+      const trs = rows.map((r) => `<tr><td class="stats-addr">${esc(r.address)}</td><td class="num">${Number(r.received) || 0}</td><td class="num">${Number(r.sent) || 0}</td></tr>`).join('');
+      const totalRow = rows.length ? `<tfoot><tr><td>合计</td><td class="num">${Number(data.total_received) || 0}</td><td class="num">${Number(data.total_sent) || 0}</td></tr></tfoot>` : '';
+      bodyHtml = `<div class="stats-table-wrap"><table class="stats-table"><thead><tr><th>已使用邮件地址</th><th class="num">收件数</th><th class="num">发件数</th></tr></thead><tbody>${trs || '<tr><td colspan="3" style="text-align:center;color:var(--muted)">暂无收发记录</td></tr>'}</tbody>${totalRow}</table></div>
+      <p class="route-note">口径：统计 Rossi Mail 当前在库邮件（子账户仅显示本人地址）。收件数包含收件箱、垃圾邮件箱与垃圾箱中的在库收件（不含已永久删除）；发件数统计已成功发出的邮件（不含发送失败或排队中的记录）。点右上角刷新可更新。</p>`;
+    }
+    return `<section class="route-card wide" id="address-stats-section">
+      <div class="route-card-head"><h3>地址收发统计</h3><span class="count">${data ? `${rows.length} 个地址` : ''}</span></div>
+      ${bodyHtml}
+    </section>`;
+  }
+
   function renderRouting() {
     const scrollTop = dom.routingPanel.scrollTop;
     if (state.loadingRouting && !state.routing) {
@@ -1166,6 +1188,8 @@
             : '<div class="empty-state">暂无过滤规则，所有来信默认进入收件箱。可在下方添加自定义规则。</div>'}</div>
           ${renderFilterEditor()}
         </section>
+
+        ${renderAddressStatsCard()}
       </div>`;
     dom.routingContent.querySelectorAll('form[data-form="smtp-config"] input[name="password"]').forEach((el) => { el.value = ''; });
     dom.routingPanel.scrollTop = scrollTop;
@@ -1179,10 +1203,11 @@
     renderRouting();
     try {
       const includeSmtp = isAdminUser();
-      const [routingRes, filterRes, smtpRes] = await Promise.allSettled([
+      const [routingRes, filterRes, smtpRes, statsRes] = await Promise.allSettled([
         request('/api/routing'),
         request('/api/filter-rules'),
-        includeSmtp ? request('/api/smtp') : Promise.resolve(null)
+        includeSmtp ? request('/api/smtp') : Promise.resolve(null),
+        request('/api/address-stats')
       ]);
       if (ticket !== state.routingRequest) return;
       if (routingRes.status === 'fulfilled') {
@@ -1213,6 +1238,12 @@
       } else {
         state.smtp = null;
         state.smtpError = '';
+      }
+      if (statsRes.status === 'fulfilled' && statsRes.value) {
+        state.addressStats = statsRes.value;
+        state.addressStatsError = '';
+      } else {
+        state.addressStatsError = statsRes.reason?.message || '加载失败';
       }
     } finally {
       if (ticket === state.routingRequest) {

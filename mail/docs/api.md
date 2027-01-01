@@ -280,6 +280,15 @@ SMTP 配置由 D1 `settings` 中的覆盖项与 Worker 环境变量默认值合�
 
 普通 `GET /api/smtp` 仍不返回密码，密码仅在显式调用此接口时按需下发，且响应禁止缓存。
 
+## 地址收发统计 API
+
+`GET /api/address-stats`（需 Bearer 认证）。按地址汇总当前 D1 在库邮件的收件与发件数量（一条聚合 SQL 返回）：
+
+- `stats`：数组，每项 `{ "address": "x@akaros.si", "received": 0, "sent": 0 }`，按 `received + sent` 降序排列。管理员返回全部在库地址；子账户仅返回本人地址。
+- `total_received`、`total_sent`：列表合计。
+- 口径：`received` 为 `direction='in'` 的全部在库邮件（含 `inbox`/`junk`/`trash`，不含已永久删除）；`sent` 为 `direction='out'` 且 `status='sent'`（成功发出）的邮件，不含失败/排队记录。
+
+
 示例（拦截某个发件域名及其子域到垃圾邮件箱）：
 
 ```json

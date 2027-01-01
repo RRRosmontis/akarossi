@@ -168,6 +168,11 @@
     <p>端口仅支持 <code>465</code>（隐式 SSL/TLS）或 <code>587</code>/<code>2525</code>（强制 STARTTLS）。默认发件地址须为 <code>@akaros.si</code> 地址。</p>
   </section>
 
+  <section class="card" id="stats">
+    <h2>地址收发统计 API</h2>
+    <p><span class="endpoint"><span class="method">GET</span> /api/address-stats</span>按地址返回当前库内的收件数与发件数（<code>stats</code> 数组及合计 <code>total_received</code>、<code>total_sent</code>）。收件数统计全部在库收件，发件数仅统计成功发出的邮件。管理员见全部地址，子账户仅见自身地址。</p>
+  </section>
+
   <section class="card" id="mcp">
     <h2>MCP</h2>
     <p><span class="endpoint"><span class="method">POST</span> /mcp</span>使用同一个 Bearer API Key，采用无状态 Streamable HTTP。</p>
