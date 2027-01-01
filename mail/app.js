@@ -1050,9 +1050,7 @@
       </form>
       <div class="route-help" style="margin-top:12px;margin-bottom:0">
         · 安全限制：仅支持加密端口 <strong>465</strong>（隐式 SSL/TLS）或 <strong>587 / 2525</strong>（强制 STARTTLS 升级加密后才发送账号密码）。<br>
-        · <strong>查看当前密码</strong>：点「显示」会按需从服务端取回当前正在使用的密码，方便复制到第三方邮件客户端；点「隐藏」或刷新页面即清空遮蔽。留空保存不修改密码，手动输入新密码才会替换。自定义密码在服务端用 AES-GCM（密钥由 Worker Secret 派生）加密后写入数据库，不存明文。<br>
-        · 默认发件地址须为 <strong>@akaros.si</strong> 地址，用于管理员网页发件及 MCP 发件未指定 <code>from</code> 时的默认值；子账户发件仍强制使用其自身地址。<br>
-        · 保存后立即对网页发件和 MCP 发件生效，无需重新部署 Worker。仅管理员可查看和修改此配置。
+        · 默认发件地址须为 <strong>@akaros.si</strong> 地址，用于管理员网页发件及 MCP 发件未指定 <code>from</code> 时的默认值；子账户发件仍强制使用其自身地址。
       </div>
     </section>`;
   }
@@ -1178,7 +1176,7 @@
             <div class="filter-rule-btns"><span class="count">${state.filterRules.length}</span><button type="button" class="button subtle" data-action="filter-new">+ 新建空白规则</button></div>
           </div>
           <div class="route-help">
-            <strong>匹配方式（参考 Sieve / Gmail / Outlook 规则模型）：</strong>按 <strong>#1 → 最后</strong> 的顺序逐条匹配，<strong>命中第一条规则后停止</strong>执行后续规则；未命中任何规则的正常邮件默认进入收件箱。<br>
+            <strong>匹配方式：</strong>按 <strong>#1 → 最后</strong> 的顺序逐条匹配，<strong>命中第一条规则后停止</strong>执行后续规则；未命中任何规则的正常邮件默认进入收件箱。<br>
             · <strong>移入垃圾邮件</strong>：进入左侧「垃圾邮件」箱，可在网页查看或恢复；不会转发到外部地址；会同步到 IMAP 的「Junk / 垃圾邮件」文件夹，不进 IMAP 收件箱。<br>
             · <strong>直接丢弃</strong>：不保存到数据库、不同步 IMAP、不给发件人退信（静默丢弃）。<br>
             · <strong>拒收退信</strong>：在 SMTP 阶段退回发件方（消息不入库）。<br>
@@ -1214,15 +1212,14 @@
     };
     return `<section class="route-card wide" id="semantic-filter-section">
       <div class="route-card-head">
-        <h3>本地智能语义过滤（A 评分卡 + B 自学习）</h3>
+        <h3>本地智能语义过滤</h3>
         <span class="badge ${cfg.enabled ? 'ok' : 'off'}">${cfg.enabled ? '已启用' : '已停用'}</span>
       </div>
-      <p class="route-note" style="margin-bottom:10px">手动规则未命中的收件箱候选邮件，由本地纯代码语义模型推断色情/交友垃圾邮件（无需外部 AI 接口、毫秒级完成）。命中只进<strong>「垃圾邮件」箱</strong>，绝不直接丢弃或外部转发。</p>
       <form class="route-form" data-form="semantic-config">
         <label class="route-check"><input name="enabled" type="checkbox" ${cfg.enabled ? 'checked' : ''}><strong>启用本地智能语义过滤</strong></label>
         <label class="route-field">自动拦截阈值（越高越严格，当前推荐 11）<input name="threshold" type="number" min="1" max="100" step="1" class="route-control" value="${esc(cfg.threshold)}" required></label>
         <label class="route-check"><input name="ml_enabled" type="checkbox" ${cfg.ml_enabled ? 'checked' : ''}>启用自学习模型 B 参与加权（A 评分卡 + B 概率）</label>
-        <label class="route-check"><input name="include_subject" type="checkbox" ${cfg.include_subject ? 'checked' : ''}>结合标题参与分析（色情垃圾常把露骨词藏在标题里）</label>
+        <label class="route-check"><input name="include_subject" type="checkbox" ${cfg.include_subject ? 'checked' : ''}>结合标题参与分析</label>
         <label class="route-field">白名单域名（用逗号分隔，白名单域名永不自动拦截）<input name="whitelist_domains" type="text" class="route-control" value="${esc(wlText)}" placeholder="例如 university.edu, partner.org"></label>
         <div class="filter-rule-btns">
           <button type="submit" class="button primary">保存语义过滤设置</button>
