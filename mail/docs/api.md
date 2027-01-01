@@ -251,6 +251,7 @@ SMTP 配置由 D1 `settings` 中的覆盖项与 Worker 环境变量默认值合�
 | `GET /api/smtp` | 返回当前生效的非敏感 SMTP 配置及密码状态（不返回密码原文） |
 | `PUT /api/smtp` | 部分字段更新 SMTP 配置；新密码加密后写入 D1 |
 | `DELETE /api/smtp` | 清除 D1 覆盖（含自定义密码），恢复 Worker 环境变量默认配置 |
+| `POST /api/smtp/reveal` | 按需获取当前正在使用的 SMTP 密码明文（方便配置第三方客户端；仅限管理员，响应带 `Cache-Control: no-store`） |
 
 `GET /api/smtp` 返回的 `smtp` 字段：
 
@@ -268,6 +269,16 @@ SMTP 配置由 D1 `settings` 中的覆盖项与 Worker 环境变量默认值合�
 - `default_name`：默认发件人名称（≤80 字符）。
 - `password`：新的 SMTP 密码（1–512 字符，不能含换行）。**留空或不传表示不修改密码**。服务端用 `MAIL_API_KEY` 派生的 AES-GCM 密钥加密后存入 D1，接口不会回显明文。
 - `use_worker_password: true`：清除自定义密码、恢复使用 Worker Secret `BREVO_SMTP_KEY`（保留其他非密码设置）。
+
+### 按需查看当前密码
+
+`POST /api/smtp/reveal`（无请求体）。仅管理员可调用（子账户返回 `403`）。返回当前生效的密码（无论当前用的是 Worker Secret `BREVO_SMTP_KEY` 还是网页保存的自定义加密密码）：
+
+```json
+{"password": "当前生效的密码", "password_source": "worker_secret"}
+```
+
+普通 `GET /api/smtp` 仍不返回密码，密码仅在显式调用此接口时按需下发，且响应禁止缓存。
 
 示例（拦截某个发件域名及其子域到垃圾邮件箱）：
 

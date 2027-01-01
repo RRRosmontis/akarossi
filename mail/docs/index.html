@@ -155,6 +155,7 @@
       <tr><td><code>GET /api/smtp</code></td><td>查看当前 SMTP 配置（host、port、username、default_from、default_name）及密码来源状态</td></tr>
       <tr><td><code>PUT /api/smtp</code></td><td>部分字段更新 SMTP 配置；<code>password</code> 留空不修改，填入则 AES-GCM 加密存 D1；<code>use_worker_password: true</code> 恢复默认 Secret 密码</td></tr>
       <tr><td><code>DELETE /api/smtp</code></td><td>清除全部 D1 覆盖，恢复 Worker 环境变量默认配置</td></tr>
+      <tr><td><code>POST /api/smtp/reveal</code></td><td>按需获取当前正在使用的 SMTP 密码明文（仅管理员，禁止缓存，用于第三方客户端配置）</td></tr>
     </tbody></table></div>
     <pre><code>{
   "host": "smtp-relay.brevo.com",

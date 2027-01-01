@@ -1013,7 +1013,7 @@
     const sourceBadge = smtp.customized ? '<span class="badge ok">自定义配置（D1）</span>' : '<span class="badge">Worker 默认配置</span>';
     let pwStatus = '';
     if (smtp.password_source === 'worker_secret') {
-      pwStatus = '<span class="badge ok">密码已配置</span> 来源：Worker Secret（BREVO_SMTP_KEY，不回显明文）';
+      pwStatus = '<span class="badge ok">密码已配置</span> 来源：Worker Secret（BREVO_SMTP_KEY）';
     } else if (smtp.password_source === 'd1_encrypted') {
       pwStatus = '<span class="badge ok">密码已配置</span> 来源：自定义密码（AES-GCM 加密存于 D1） <button type="button" class="text-button" data-action="smtp-use-worker-pw">改用 Worker 默认密码</button>';
     } else if (smtp.password_source === 'decrypt_error') {
@@ -1046,7 +1046,7 @@
       </form>
       <div class="route-help" style="margin-top:12px;margin-bottom:0">
         · 安全限制：仅支持加密端口 <strong>465</strong>（隐式 SSL/TLS）或 <strong>587 / 2525</strong>（强制 STARTTLS 升级加密后才发送账号密码）。<br>
-        · <strong>密码不回显</strong>：密码框始终留空；留空保存会保留当前密码，填入新密码才会替换。新密码在服务端用 AES-GCM（密钥由 Worker Secret 派生）加密后写入数据库，不存明文。<br>
+        · <strong>查看当前密码</strong>：点「显示」会按需从服务端取回当前正在使用的密码，方便复制到第三方邮件客户端；点「隐藏」或刷新页面即清空遮蔽。留空保存不修改密码，手动输入新密码才会替换。自定义密码在服务端用 AES-GCM（密钥由 Worker Secret 派生）加密后写入数据库，不存明文。<br>
         · 默认发件地址须为 <strong>@akaros.si</strong> 地址，用于管理员网页发件及 MCP 发件未指定 <code>from</code> 时的默认值；子账户发件仍强制使用其自身地址。<br>
         · 保存后立即对网页发件和 MCP 发件生效，无需重新部署 Worker。仅管理员可查看和修改此配置。
       </div>
@@ -1266,10 +1266,12 @@
           default_name: String(values.get('default_name') || '').trim()
         };
         const pw = values.get('password');
-        if (pw !== null && String(pw) !== '') body.password = String(pw);
+        const pwInputBefore = form.querySelector('input[name="password"]');
+        const onlyRevealed = pwInputBefore && pwInputBefore.dataset.revealed === '1';
+        if (pw !== null && String(pw) !== '' && !onlyRevealed) body.password = String(pw);
         await request('/api/smtp', { method: 'PUT', body });
         const pwInput = form.querySelector('input[name="password"]');
-        if (pwInput) pwInput.value = '';
+        if (pwInput) { pwInput.value = ''; pwInput.type = 'password'; delete pwInput.dataset.revealed; }
         toast('SMTP 配置已保存');
       } else if (kind === 'add-destination') {
         await request('/api/routing/destinations', {
@@ -1456,6 +1458,37 @@
     }
   }
 
+  async function toggleSmtpPassword(button) {
+    const form = button.closest('form');
+    const input = form && form.querySelector('input[name="password"]');
+    if (!input) return;
+    if (input.type === 'text') {
+      input.type = 'password';
+      input.value = '';
+      delete input.dataset.revealed;
+      button.textContent = '显示';
+      return;
+    }
+    if (input.value && input.dataset.revealed !== '1') {
+      input.type = 'text';
+      button.textContent = '隐藏';
+      return;
+    }
+    button.disabled = true;
+    try {
+      const data = await request('/api/smtp/reveal', { method: 'POST' });
+      input.value = data && typeof data.password === 'string' ? data.password : '';
+      input.dataset.revealed = '1';
+      input.type = 'text';
+      button.textContent = '隐藏';
+      button.title = '当前正在使用的密码（点击隐藏后清空）';
+    } catch (error) {
+      showError(error, '获取密码失败');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   async function toggleRule(button) {
     const id = button.dataset.ruleId;
     const enabled = button.dataset.enabled !== '1';
@@ -1635,6 +1668,7 @@
 
   dom.app.addEventListener('input', (event) => {
     if (event.target.closest('[data-filter-editor]')) syncFilterDraftFromDom();
+    if (event.target.matches('form[data-form="smtp-config"] input[name="password"]')) delete event.target.dataset.revealed;
   });
 
   dom.app.addEventListener('click', (event) => {
@@ -1706,16 +1740,7 @@
       case 'filter-preview': runFilterPreview(button); break;
       case 'smtp-reset': smtpReset(button); break;
       case 'smtp-use-worker-pw': smtpUseWorkerPassword(button); break;
-      case 'smtp-show-pw': {
-        const form = button.closest('form');
-        const input = form && form.querySelector('input[name="password"]');
-        if (input) {
-          const toText = input.type === 'password';
-          input.type = toText ? 'text' : 'password';
-          button.textContent = toText ? '隐藏' : '显示';
-        }
-        break;
-      }
+      case 'smtp-show-pw': toggleSmtpPassword(button); break;
       case 'download': downloadAttachment(button.dataset.attachmentId, button); break;
       case 'retry-list': loadMessages(); break;
       case 'retry-routing': loadRouting(); break;
