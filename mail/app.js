@@ -37,7 +37,7 @@
   const FILTER_FIELD_LABELS = Object.fromEntries(FILTER_FIELD_OPTIONS.map((item) => [item.value, item.label]));
   const FILTER_OP_LABELS = { contains: '包含', equals: '等于', not_contains: '不包含', domain_is: '域名属于（含子域）' };
   const FILTER_ACTION_OPTIONS = [
-    { value: 'junk', label: '移入垃圾邮件箱（可恢复，不进 IMAP）' },
+    { value: 'junk', label: '移入垃圾邮件箱（可恢复，同步到 IMAP 的 Junk）' },
     { value: 'discard', label: '直接丢弃（不保存、不退信）' },
     { value: 'reject', label: '拒收并退信（SMTP Reject）' },
     { value: 'inbox', label: '保留到收件箱（白名单）' }
@@ -150,6 +150,8 @@
     filterRulesError: '',
     smtp: null,
     smtpError: '',
+    semantic: null,
+    semanticError: '',
     addressStats: null,
     addressStatsError: '',
     filterDraft: null,
@@ -1134,7 +1136,7 @@
           </form>
           <div class="route-help" style="margin-top:10px;margin-bottom:0">
             勾选（默认，当前状态）：所有正常留存的邮件都会投递到管理员邮箱 <strong>admin@akaros.si</strong>（即外置 IMAP / Apple Mail 桥账户）。<br>
-            取消勾选并保存：之后新收到的邮件只留在 Rossi Mail 网页邮箱（外部转发规则照常执行），<strong>不再投递到管理员邮箱 IMAP</strong>；已投递到 IMAP 的历史邮件保留不动。移入「垃圾邮件」箱的邮件始终不进管理员邮箱。
+            取消勾选并保存：之后新收到的正常邮件只留在 Rossi Mail 网页邮箱（外部转发规则照常执行），<strong>不再投递到 IMAP 收件箱</strong>。已同步到 IMAP 的邮件在网页移动时会随双向同步调整。
           </div>
         </section>` : ''}
 
@@ -1170,14 +1172,14 @@
           <p class="route-note">添加新目标地址时 Cloudflare 会向该邮箱发送验证邮件，验证通过后才能作为外部转发目标。</p>
         </section>` : ''}
 
-        ${canManageCatchAll ? renderSmtpCard() : ''}<section class="route-card wide" id="filter-rules-section">
+        ${canManageCatchAll ? renderSmtpCard() + renderSemanticCard() : ''}<section class="route-card wide" id="filter-rules-section">
           <div class="route-card-head">
             <h3>过滤与丢弃规则</h3>
             <div class="filter-rule-btns"><span class="count">${state.filterRules.length}</span><button type="button" class="button subtle" data-action="filter-new">+ 新建空白规则</button></div>
           </div>
           <div class="route-help">
             <strong>匹配方式（参考 Sieve / Gmail / Outlook 规则模型）：</strong>按 <strong>#1 → 最后</strong> 的顺序逐条匹配，<strong>命中第一条规则后停止</strong>执行后续规则；未命中任何规则的正常邮件默认进入收件箱。<br>
-            · <strong>移入垃圾邮件</strong>：进入左侧「垃圾邮件」箱，可在网页查看或恢复；不会转发到外部地址，也不会进入管理员邮箱 IMAP。<br>
+            · <strong>移入垃圾邮件</strong>：进入左侧「垃圾邮件」箱，可在网页查看或恢复；不会转发到外部地址；会同步到 IMAP 的「Junk / 垃圾邮件」文件夹，不进 IMAP 收件箱。<br>
             · <strong>直接丢弃</strong>：不保存到数据库、不同步 IMAP、不给发件人退信（静默丢弃）。<br>
             · <strong>拒收退信</strong>：在 SMTP 阶段退回发件方（消息不入库）。<br>
             · <strong>保留收件箱</strong>：白名单，命中后强制保留进收件箱并跳过后续过滤规则。
@@ -1195,6 +1197,81 @@
     dom.routingPanel.scrollTop = scrollTop;
   }
 
+  function renderSemanticCard() {
+    const info = state.semantic;
+    if (state.semanticError && !info) {
+      return `<section class="route-card wide"><h3>本地智能语义过滤（色情/交友垃圾兜底）</h3><div class="route-help error">加载失败：${esc(state.semanticError)}<br><button class="text-button" type="button" data-action="retry-routing">重试</button></div></section>`;
+    }
+    if (!info || !info.config) {
+      return `<section class="route-card wide"><h3>本地智能语义过滤</h3><div class="route-note">加载中…</div></section>`;
+    }
+    const cfg = info.config;
+    const ms = info.model_stats || {};
+    const recent = Array.isArray(info.recent) ? info.recent.slice(0, 8) : [];
+    const wlText = Array.isArray(cfg.whitelist_domains) ? cfg.whitelist_domains.join(', ') : '';
+    const tsText = (ts) => {
+      try { return new Date(Number(ts)).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' }); } catch { return ''; }
+    };
+    return `<section class="route-card wide" id="semantic-filter-section">
+      <div class="route-card-head">
+        <h3>本地智能语义过滤（A 评分卡 + B 自学习）</h3>
+        <span class="badge ${cfg.enabled ? 'ok' : 'off'}">${cfg.enabled ? '已启用' : '已停用'}</span>
+      </div>
+      <p class="route-note" style="margin-bottom:10px">手动规则未命中的收件箱候选邮件，由本地纯代码语义模型推断色情/交友垃圾邮件（无需外部 AI 接口、毫秒级完成）。命中只进<strong>「垃圾邮件」箱</strong>，绝不直接丢弃或外部转发。</p>
+      <form class="route-form" data-form="semantic-config">
+        <label class="route-check"><input name="enabled" type="checkbox" ${cfg.enabled ? 'checked' : ''}><strong>启用本地智能语义过滤</strong></label>
+        <label class="route-field">自动拦截阈值（越高越严格，当前推荐 11）<input name="threshold" type="number" min="1" max="100" step="1" class="route-control" value="${esc(cfg.threshold)}" required></label>
+        <label class="route-check"><input name="ml_enabled" type="checkbox" ${cfg.ml_enabled ? 'checked' : ''}>启用自学习模型 B 参与加权（A 评分卡 + B 概率）</label>
+        <label class="route-check"><input name="include_subject" type="checkbox" ${cfg.include_subject ? 'checked' : ''}>结合标题参与分析（色情垃圾常把露骨词藏在标题里）</label>
+        <label class="route-field">白名单域名（用逗号分隔，白名单域名永不自动拦截）<input name="whitelist_domains" type="text" class="route-control" value="${esc(wlText)}" placeholder="例如 university.edu, partner.org"></label>
+        <div class="filter-rule-btns">
+          <button type="submit" class="button primary">保存语义过滤设置</button>
+          <button type="button" class="button subtle" data-action="semantic-retrain">用当前垃圾箱/收件箱重训模型</button>
+        </div>
+      </form>
+      <div class="route-help" style="margin-top:12px">
+        <strong>防误伤与自学习机制：</strong><br>
+        · 模型统计：特征权重 ${Number(ms.nonzero_weights) || 0} 项；初始训练样本 ${Number(ms.seed_samples) || 0}；你手动「标为垃圾」正反馈 <strong>${Number(ms.pos_fb) || 0}</strong> 次，从垃圾箱「恢复」纠错反馈 <strong>${Number(ms.neg_fb) || 0}</strong> 次。<br>
+        · 至少要命中 <strong>${Number(cfg.min_categories) || 2} 类</strong>以上独立特征（如露骨词、话术短语、交友模板、链接结构）并达到阈值才会自动移入垃圾箱；单个单词不会触发。<br>
+        · <strong>可信发件人豁免</strong>：历史正常收到过 ${Number(cfg.trusted_sender_min_inbox) || 2} 封以上且从未进垃圾箱的发件人自动豁免，防误伤熟人。<br>
+        · <strong>反馈自学习</strong>：你在详情页点「标为垃圾」→ B 模型自动学习为正样本；从「垃圾邮件」箱点「恢复」→ 强负样本纠错（模型不会再犯同类误判）。IMAP 双向同步的移动不会干扰学习。
+      </div>
+      <div style="margin-top:12px">
+        <div class="route-note" style="margin-bottom:6px">最近语义判定记录（最多显示 8 条，仅记录经过语义层分析的收件箱候选邮件）：</div>
+        <div class="rule-list">${recent.length ? recent.map((r) => `<div class="rule-item">
+          <div class="rule-address" style="min-width:0"><span class="badge ${r.spam ? 'ok' : 'off'}">${r.spam ? '自动拦截' : (r.trusted ? '豁免保留' : '保留')}</span> <strong>${Number(r.score).toFixed(1)} 分</strong> · ${esc(r.subject || '(无主题)')}<span class="route-note"> ${tsText(r.ts)} · ${esc(r.from || '')}</span></div>
+          <div class="rule-target" title="${esc((r.reasons || []).join('；'))}">${esc((r.reasons || []).join('；') || '无命中词库特征')}</div>
+        </div>`).join('') : '<div class="empty-state">暂无语义判定记录（新来信到达后自动记录）</div>'}</div>
+      </div>
+    </section>`;
+  }
+
+  async function retrainSemanticModel() {
+    if (!window.confirm('将按当前「垃圾邮件」箱作为正样本、「收件箱」作为负样本，重置并重新训练自学习模型（约几秒），确定吗？')) return;
+    const buttons = Array.from(document.querySelectorAll('[data-action="semantic-retrain"]'));
+    buttons.forEach((b) => { b.disabled = true; });
+    try {
+      let offset = 0, first = true, totalDone = 0, guard = 0;
+      while (true) {
+        const body = first
+          ? { reset: true, offset: 0, batch_size: 30, epochs_per_batch: 2 }
+          : { offset, batch_size: 30, epochs_per_batch: 2 };
+        const r = await request('/api/filter-semantic/retrain', { method: 'POST', body });
+        totalDone += Number(r.batch_processed || 0);
+        if (r.done) break;
+        if (r.next_offset === null || r.next_offset <= offset) throw new Error('重训分页游标异常');
+        offset = r.next_offset;
+        first = false;
+        if (++guard > 200) throw new Error('重训批次数超限');
+      }
+      toast(`模型重训完成：共学习 ${totalDone} 封邮件样本`);
+      await loadRouting();
+    } catch (error) {
+      showError(error);
+      buttons.forEach((b) => { b.disabled = false; });
+    }
+  }
+
   async function loadRouting() {
     const ticket = ++state.routingRequest;
     state.loadingRouting = true;
@@ -1203,11 +1280,12 @@
     renderRouting();
     try {
       const includeSmtp = isAdminUser();
-      const [routingRes, filterRes, smtpRes, statsRes] = await Promise.allSettled([
+      const [routingRes, filterRes, smtpRes, statsRes, semRes] = await Promise.allSettled([
         request('/api/routing'),
         request('/api/filter-rules'),
         includeSmtp ? request('/api/smtp') : Promise.resolve(null),
-        request('/api/address-stats')
+        request('/api/address-stats'),
+        includeSmtp ? request('/api/filter-semantic/config') : Promise.resolve(null)
       ]);
       if (ticket !== state.routingRequest) return;
       if (routingRes.status === 'fulfilled') {
@@ -1244,6 +1322,12 @@
         state.addressStatsError = '';
       } else {
         state.addressStatsError = statsRes.reason?.message || '加载失败';
+      }
+      if (semRes.status === 'fulfilled' && semRes.value) {
+        state.semantic = semRes.value;
+        state.semanticError = '';
+      } else if (includeSmtp) {
+        state.semanticError = semRes.reason?.message || '加载失败';
       }
     } finally {
       if (ticket === state.routingRequest) {
@@ -1304,6 +1388,20 @@
         const pwInput = form.querySelector('input[name="password"]');
         if (pwInput) { pwInput.value = ''; pwInput.type = 'password'; delete pwInput.dataset.revealed; }
         toast('SMTP 配置已保存');
+      } else if (kind === 'semantic-config') {
+        const wlRaw = String(values.get('whitelist_domains') || '');
+        const whitelist = wlRaw.split(/[,，\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+        await request('/api/filter-semantic/config', {
+          method: 'PUT',
+          body: {
+            enabled: values.get('enabled') === 'on',
+            threshold: Number(values.get('threshold')),
+            ml_enabled: values.get('ml_enabled') === 'on',
+            include_subject: values.get('include_subject') === 'on',
+            whitelist_domains: whitelist
+          }
+        });
+        toast('本地智能语义过滤设置已保存');
       } else if (kind === 'add-destination') {
         await request('/api/routing/destinations', {
           method: 'POST',
@@ -1741,6 +1839,7 @@
       case 'body-html': state.detailMode = 'html'; renderDetail(); break;
       case 'mark-junk': markAsJunk(); break;
       case 'rule-for-sender': openSenderFilter(); break;
+      case 'semantic-retrain': retrainSemanticModel(); break;
       case 'filter-new': syncFilterDraftFromDom(); state.filterDraft = newFilterDraft(); state.filterPreview = null; renderRouting(); dom.routingContent.querySelector('#filter-editor-section')?.scrollIntoView({ block: 'start' }); break;
       case 'filter-cancel-edit': state.filterDraft = newFilterDraft(); state.filterPreview = null; renderRouting(); break;
       case 'cond-add': {
