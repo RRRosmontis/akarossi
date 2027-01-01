@@ -95,7 +95,7 @@ SMTP 失败时返回 `502`，D1 中保留 `failed` 记录。
 
 查询参数：
 
-- `folder`：`inbox`（默认）、`sent`、`failed`、`outbox`、`trash`、`all`。
+- `folder`：`inbox`（默认）、`sent`、`failed`、`outbox`、`junk`（垃圾邮件箱）、`trash`（垃圾箱）、`all`。
 - `direction`：可选，`in` 或 `out`。
 - `q`：可选，按主题、发件人或摘要搜索。
 - `limit`：1–100，默认 50。
@@ -126,12 +126,18 @@ SMTP 失败时返回 `502`，D1 中保留 `failed` 记录。
 {"folder": "trash"}
 ```
 
-`folder` 支持 `inbox`、`trash`。发件记录从垃圾箱恢复时自动回到其发件文件夹。
+`folder` 支持 `inbox`、`trash`、`junk`。发件记录移动到 `inbox` 时自动回到其发件文件夹。
+
+`垃圾邮件`（`junk`）与 `垃圾箱`（`trash`）相互独立：`trash` 用于手动删除的邮件；`junk` 用于过滤规则拦截或手动标记的垃圾邮件，可在 Webmail 中查看、恢复（`folder: "inbox"`）或永久删除。
 
 ### 删除邮件
 
-- `DELETE /api/messages/:id`：移入垃圾箱。
+- `DELETE /api/messages/:id`：移入垃圾箱（已在垃圾箱中的邮件会被永久删除）。
 - `DELETE /api/messages/:id?permanent=1`：永久删除邮件、正文及附件对象。
+
+### 管理员邮箱（外置 IMAP 镜像）
+
+规则命中的 `junk` 邮件和被丢弃（`discard`）/`reject` 的邮件不会投递到管理员邮箱（`admin@akaros.si`，外置 IMAP / Apple Mail 桥账户），桥接口也不会返回这些邮件。`admin_enabled`（设置页的「启用管理员邮箱」复选框）关闭后，新收到的正常来信仍保存在 D1，但不会投递到管理员邮箱（桥列表、按 ID 读取和附件读取均不可见，定时补偿同步也不会拉取）；历史已投递邮件不受影响。
 
 ### 下载附件
 
@@ -139,13 +145,15 @@ SMTP 失败时返回 `502`，D1 中保留 `failed` 记录。
 
 ## Email Routing API
 
-所有转发规则均支持双份留存：底层规则指向 `rossi-mail-api` Worker，邮件先保存到 D1，再通过 `message.forward()` 转发。Cloudflare 控制台显示 Worker 是预期行为。转发失败不会删除已保存的 Webmail 副本。
+Cloudflare Email Routing 的 catch-all 始终指向 `rossi-mail-api` Worker，Webmail 设置页的「默认转发规则」控制的是 **Worker 内部的外部转发策略**，不会关闭 Cloudflare catch-all。正常留存的邮件先保存到 D1（并按 `admin_enabled` 镜像到管理员邮箱），再按策略通过 `message.forward()` 进行外部转发；转发失败不会删除已保存的副本。
+
+外部转发优先级：先匹配已启用的具体收件地址规则（命中则转发到该规则的目标地址），未命中时执行默认转发策略。
 
 ### 路由状态
 
 `GET /api/routing`
 
-返回 `settings`、`rules`、`catch_all`、`destinations` 和 `access`。子账户只返回自身规则，`catch_all` 为 `null`，`destinations` 为 `[]`。
+返回 `settings`、`default_forwarding`、`admin_enabled`、`catch_all`、`rules`、`destinations`、`cf_routing` 和 `access`。`rules` 保存在 D1，包含各收件地址的外部转发目标与启停状态。子账户只返回自身规则，`catch_all`、`default_forwarding` 和 `admin_enabled` 为 `null`，`destinations` 为 `[]`。
 
 ### 新增转发规则
 
@@ -160,7 +168,7 @@ SMTP 失败时返回 `502`，D1 中保留 `failed` 记录。
 }
 ```
 
-目标地址必须已通过 Cloudflare 验证，不能与收件地址相同。子账户只能使用自身地址作为 `address`。
+目标地址必须已通过 Cloudflare 验证，不能与收件地址相同，也不能是本域地址（防循环）。规则写入 D1 后立即生效，不改动 Cloudflare 路由规则本身。子账户只能使用自身地址作为 `address`。
 
 ### 修改转发规则
 
@@ -178,9 +186,9 @@ SMTP 失败时返回 `502`，D1 中保留 `failed` 记录。
 
 `DELETE /api/routing/rules/:id`
 
-同时删除对应的 D1 转发映射。catch-all 不使用此接口。
+删除对应的 D1 收件地址转发规则。catch-all（默认策略）不使用此接口。
 
-### 配置 catch-all（仅管理员）
+### 配置默认转发策略与管理员邮箱（仅管理员）
 
 `PUT /api/routing/catch-all`
 
@@ -188,8 +196,13 @@ SMTP 失败时返回 `502`，D1 中保留 `failed` 记录。
 {"enabled": true, "action": "worker"}
 ```
 
+- 支持部分字段提交，未提交的字段保持当前值。
 - `action`：`worker`、`drop` 或 `forward`。
-- `forward` 需要额外的 `destination`，且同样先存 D1 再转发。
+- `enabled: false`：仅留信（正常邮件存入收件箱并按 `admin_enabled` 镜像到管理员邮箱），不进行外部转发。
+- `action: "worker"`（按转发规则处理）：按已启用的收件地址规则外部转发；下方规则全部停用时仅留信不转发。
+- `action: "forward"`：需要 `destination`（已验证外部地址）。未命中启用地址规则的邮件留信同时额外转发到该地址。
+- `action: "drop"`：未命中启用地址规则的邮件直接丢弃（不入库、不同步、不转发）。
+- `admin_enabled`（布尔值）：即「启用管理员邮箱」，控制新收到的正常来信是否投递到 `admin@akaros.si`（外置 IMAP）。默认 `true`。
 - 子账户调用返回 `403`。
 
 ### 添加目标地址
@@ -200,7 +213,48 @@ SMTP 失败时返回 `502`，D1 中保留 `failed` 记录。
 {"email": "destination@example.com"}
 ```
 
-Cloudflare 会向目标邮箱发送验证邮件。Webmail 不展示已有验证地址或自动补全，目标地址需手动输入。
+Cloudflare 会向目标邮箱发送验证邮件。Webmail 提供已验证地址自动补全，也可手动输入。
+
+## 过滤与丢弃规则 API
+
+规则按 `position`（再由 `created_at` 排序）**从上到下逐条匹配，命中第一条后停止**；未命中任何规则默认保留到收件箱（implicit keep）。可用来把垃圾邮件移入 `junk`、静默丢弃、SMTP 拒收或设白名单。
+
+规则对象字段：
+
+- `name`：名称（可选，≤80 字符）。
+- `mailbox`：作用范围。管理员可填 `"*"`（全部邮箱）或具体 `@akaros.si` 地址；子账户强制为自身地址。
+- `enabled`：是否启用（默认 `true`）。
+- `match`：`"all"`（满足全部条件，默认）或 `"any"`（满足任一条件）。
+- `action`：`"junk"`（移入垃圾邮件箱）、`"discard"`（静默丢弃，不保存不退信）、`"reject"`（SMTP 退信拒收）、`"inbox"`（白名单保留进收件箱并停止后续规则）。
+- `conditions`：1–10 个条件对象数组，每个条件含：
+  - `field`：`from`（发件人地址，含信封发件人）、`from_name`（发件人名称）、`domain`（发件域名）、`to`（收件地址）、`subject`（主题）、`body`（正文文本与 HTML 纯文本）、`has_attachment`（是否有附件）。
+  - `op`：`contains`、`equals`、`not_contains`、`domain_is`（仅 `domain` 字段，匹配该域名及其子域，忽略大小写）。`has_attachment` 固定用 `equals`。
+  - `value`：匹配值（1–200 字符，`has_attachment` 为 `"yes"` 或 `"no"`）。
+
+接口列表（子账户只能读写 `mailbox` 等于自身地址的规则，且看不到全局 `*` 规则）：
+
+| 方法与路径 | 用途 |
+|---|---|
+| `GET /api/filter-rules` | 返回当前账户可见的全部规则（`{ "rules": [...] }`） |
+| `POST /api/filter-rules` | 新建规则，返回 `201 { "rule": {...} }` |
+| `PUT /api/filter-rules/:id` | 部分字段更新（如 `{"enabled": false}`） |
+| `DELETE /api/filter-rules/:id` | 删除规则 |
+| `PUT /api/filter-rules/reorder` | 按优先级调整顺序，body 为 `{"ids": ["id1", "id2"]}` |
+| `POST /api/filter-rules/preview` | 只读预览测试：提交 `match`、`conditions` 和可选 `mailbox`，返回最近最多 200 封来信的匹配数与前 10 封摘要（基于发件人、主题与 300 字摘要，不修改任何数据） |
+
+示例（拦截某个发件域名及其子域到垃圾邮件箱）：
+
+```json
+{
+  "name": "拦截示例垃圾域名",
+  "mailbox": "*",
+  "match": "all",
+  "action": "junk",
+  "conditions": [
+    { "field": "domain", "op": "domain_is", "value": "example-spam.com" }
+  ]
+}
+```
 
 ## MCP
 
@@ -225,7 +279,7 @@ Cloudflare 会向目标邮箱发送验证邮件。Webmail 不展示已有验证�
 工具：
 
 - `send_email`：参数与 `POST /api/send` 相同。
-- `list_emails`：`folder`、`direction`、`q`、`limit`。
+- `list_emails`：`folder`（含 `inbox`、`junk`、`trash`、`sent`、`failed`、`outbox`、`all`）、`direction`、`q`、`limit`。
 - `get_email`：`id`。
 - `get_attachment`：`id`，返回附件元数据和 `data_base64`。
 
@@ -233,4 +287,4 @@ MCP 与 REST 使用完全相同的账户权限。子账户工具调用不会读�
 
 ## 收件限制
 
-单封接收邮件默认最大 20 MiB，最多 15 个附件。正文与附件在 D1 中分块存储。API 不会返回 Brevo、Cloudflare 或其他账户密钥。
+单封接收邮件默认最大 20 MiB，最多 15 个附件。正文与附件在 D1 中分块存储。API 不会返回 Brevo、Cloudflare 或其他账户密钥。`junk` 邮件与普通丢弃规则不会镜像至管理员邮箱 IMAP。

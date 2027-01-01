@@ -80,7 +80,7 @@
     <h3>邮件列表</h3>
     <p><span class="endpoint"><span class="method">GET</span> /api/messages?folder=inbox&amp;limit=50</span></p>
     <div class="table-wrap"><table><thead><tr><th>参数</th><th>说明</th></tr></thead><tbody>
-      <tr><td><code>folder</code></td><td><code>inbox</code>（默认）、<code>sent</code>、<code>failed</code>、<code>outbox</code>、<code>trash</code>、<code>all</code></td></tr>
+      <tr><td><code>folder</code></td><td><code>inbox</code>（默认）、<code>sent</code>、<code>failed</code>、<code>outbox</code>、<code>junk</code>（垃圾邮件）、<code>trash</code>（垃圾箱）、<code>all</code></td></tr>
       <tr><td><code>direction</code></td><td>可选，<code>in</code> 或 <code>out</code></td></tr>
       <tr><td><code>q</code></td><td>可选，按主题、发件人或摘要搜索</td></tr>
       <tr><td><code>limit</code></td><td>1–100，默认 50</td></tr>
@@ -90,7 +90,7 @@
     <h3>详情与管理</h3>
     <div class="table-wrap"><table><thead><tr><th>方法与路径</th><th>用途</th></tr></thead><tbody>
       <tr><td><code>GET /api/messages/:id</code></td><td>完整正文、地址、状态、Message-ID、附件元数据</td></tr>
-      <tr><td><code>PATCH /api/messages/:id</code></td><td><code>{"is_read":true}</code> 或 <code>{"folder":"inbox|trash"}</code></td></tr>
+      <tr><td><code>PATCH /api/messages/:id</code></td><td><code>{"is_read":true}</code> 或 <code>{"folder":"inbox|trash|junk"}</code></td></tr>
       <tr><td><code>DELETE /api/messages/:id</code></td><td>移入垃圾箱</td></tr>
       <tr><td><code>DELETE /api/messages/:id?permanent=1</code></td><td>永久删除邮件、正文及附件对象</td></tr>
       <tr><td><code>GET /api/attachments/:id</code></td><td>带 Bearer 认证下载原始附件</td></tr>
@@ -100,13 +100,13 @@
 
   <section class="card" id="routing">
     <h2>Email Routing API</h2>
-    <p class="notice">转发规则采用双份留存：邮件先保存到 D1，再由 Worker 调用 <code>message.forward()</code>。Cloudflare 控制台显示 Worker 是预期行为；转发失败不会删除 Webmail 副本。</p>
+    <p class="notice">Cloudflare catch-all 始终投递到 Worker；默认转发规则控制 Worker 内部外部转发策略，不影响邮件留信。正常留存邮件先保存到 D1，再调用 <code>message.forward()</code>；转发失败不会删除 Webmail 副本。</p>
     <div class="table-wrap"><table><thead><tr><th>方法与路径</th><th>用途</th></tr></thead><tbody>
       <tr><td><code>GET /api/routing</code></td><td>返回 <code>settings</code>、<code>rules</code>、<code>catch_all</code>、<code>destinations</code>、<code>access</code></td></tr>
       <tr><td><code>POST /api/routing/rules</code></td><td>新增本域地址转发规则</td></tr>
       <tr><td><code>PUT /api/routing/rules/:id</code></td><td>修改目标、名称或启停状态</td></tr>
       <tr><td><code>DELETE /api/routing/rules/:id</code></td><td>删除普通规则及 D1 映射</td></tr>
-      <tr><td><code>PUT /api/routing/catch-all</code></td><td>管理员配置 <code>worker</code>、<code>drop</code> 或 <code>forward</code></td></tr>
+      <tr><td><code>PUT /api/routing/catch-all</code></td><td>管理员配置 <code>enabled</code>、<code>action</code>（<code>worker</code>/<code>drop</code>/<code>forward</code>）及 <code>admin_enabled</code>（启用管理员邮箱 IMAP 投递）</td></tr>
       <tr><td><code>POST /api/routing/destinations</code></td><td>添加目标地址并触发 Cloudflare 验证邮件</td></tr>
     </tbody></table></div>
     <h3>新增规则</h3>
@@ -118,11 +118,34 @@
 }</code></pre>
     <p>目标地址必须已验证且不能与收件地址相同。子账户只能管理自身地址。</p>
     <h3>catch-all（仅管理员）</h3>
-    <pre><code>{"enabled":true,"action":"worker"}</code></pre>
-    <p><code>forward</code> 动作需要 <code>destination</code>，也支持先存 D1 再转发。子账户调用返回 403；读取时 <code>catch_all</code> 为 <code>null</code>、<code>destinations</code> 为 <code>[]</code>。</p>
+    <pre><code>{"enabled":true,"action":"worker","admin_enabled":true}</code></pre>
+    <p><code>enabled:false</code> 表示仅留信不外部转发；<code>forward</code> 动作需要已验证的 <code>destination</code>；<code>admin_enabled</code> 即「启用管理员邮箱」，关闭后新邮件不再投递到 <code>admin@akaros.si</code> 外置 IMAP（仍可网页查看）。所有字段支持部分更新。子账户调用返回 403；读取时 <code>catch_all</code> 为 <code>null</code>、<code>destinations</code> 为 <code>[]</code>。</p>
     <h3>添加目标地址</h3>
     <pre><code>{"email":"destination@example.com"}</code></pre>
-    <p class="muted">Webmail 不展示已有验证地址或自动补全，目标地址需要手动输入。</p>
+    <p class="muted">Webmail 提供已验证地址自动补全，也可手动输入。</p>
+  </section>
+
+  <section class="card" id="filter-rules">
+    <h2>过滤与丢弃规则 API</h2>
+    <p class="notice">规则按优先级顺序匹配，命中第一条即停止；未命中任何规则默认进入收件箱。移入垃圾邮件箱（<code>junk</code>）和被丢弃的邮件不会进入外部转发或管理员邮箱 IMAP。</p>
+    <div class="table-wrap"><table><thead><tr><th>方法与路径</th><th>用途</th></tr></thead><tbody>
+      <tr><td><code>GET /api/filter-rules</code></td><td>获取当前账户可见的规则</td></tr>
+      <tr><td><code>POST /api/filter-rules</code></td><td>新建过滤规则</td></tr>
+      <tr><td><code>PUT /api/filter-rules/:id</code></td><td>部分字段更新（含 <code>enabled</code>）</td></tr>
+      <tr><td><code>DELETE /api/filter-rules/:id</code></td><td>删除过滤规则</td></tr>
+      <tr><td><code>PUT /api/filter-rules/reorder</code></td><td>提交 <code>{"ids":[...]}</code> 调整优先级</td></tr>
+      <tr><td><code>POST /api/filter-rules/preview</code></td><td>用当前条件对最近邮件做只读匹配预览</td></tr>
+    </tbody></table></div>
+    <pre><code>{
+  "name": "拦截示例垃圾域名",
+  "mailbox": "*",
+  "match": "all",
+  "action": "junk",
+  "conditions": [
+    { "field": "domain", "op": "domain_is", "value": "example-spam.com" }
+  ]
+}</code></pre>
+    <p><code>field</code> 可选 <code>from</code>、<code>from_name</code>、<code>domain</code>、<code>to</code>、<code>subject</code>、<code>body</code>、<code>has_attachment</code>；<code>op</code> 可选 <code>contains</code>、<code>equals</code>、<code>not_contains</code>、<code>domain_is</code>（仅发件域）；<code>action</code> 可选 <code>junk</code>（进垃圾邮件箱）、<code>discard</code>（静默丢弃）、<code>reject</code>（退信拒收）、<code>inbox</code>（白名单保留）。子账户只能管理自身邮箱的规则。</p>
   </section>
 
   <section class="card" id="mcp">

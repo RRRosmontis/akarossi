@@ -10,6 +10,7 @@
   const FOLDER_LABELS = {
     inbox: '收件箱',
     sent: '已发送',
+    junk: '垃圾邮件',
     failed: '发件失败',
     outbox: '发件箱',
     trash: '垃圾箱',
@@ -18,11 +19,30 @@
   const FOLDER_LABELS_EN = {
     inbox: 'INBOX',
     sent: 'SENT',
+    junk: 'JUNK',
     failed: 'FAILED',
     outbox: 'OUTBOX',
     trash: 'TRASH',
     all: 'ALL MAIL'
   };
+  const FILTER_FIELD_OPTIONS = [
+    { value: 'domain', label: '发件域名' },
+    { value: 'from', label: '发件人地址' },
+    { value: 'from_name', label: '发件人名称' },
+    { value: 'to', label: '收件地址' },
+    { value: 'subject', label: '主题' },
+    { value: 'body', label: '正文内容' },
+    { value: 'has_attachment', label: '是否有附件' }
+  ];
+  const FILTER_FIELD_LABELS = Object.fromEntries(FILTER_FIELD_OPTIONS.map((item) => [item.value, item.label]));
+  const FILTER_OP_LABELS = { contains: '包含', equals: '等于', not_contains: '不包含', domain_is: '域名属于（含子域）' };
+  const FILTER_ACTION_OPTIONS = [
+    { value: 'junk', label: '移入垃圾邮件箱（可恢复，不进 IMAP）' },
+    { value: 'discard', label: '直接丢弃（不保存、不退信）' },
+    { value: 'reject', label: '拒收并退信（SMTP Reject）' },
+    { value: 'inbox', label: '保留到收件箱（白名单）' }
+  ];
+  const FILTER_ACTION_LABELS = { junk: '移入垃圾邮件', discard: '直接丢弃', reject: '拒收退信', inbox: '保留收件箱' };
 
   const $ = (id) => document.getElementById(id);
   const dom = {
@@ -126,6 +146,10 @@
     identity: null,
     loadingRouting: false,
     routingError: '',
+    filterRules: [],
+    filterRulesError: '',
+    filterDraft: null,
+    filterPreview: null,
     composeFiles: [],
     sending: false,
     listRequest: 0,
@@ -151,7 +175,7 @@
   }
 
   function icon(name, className = '') {
-    const allowed = new Set(['mail', 'compose', 'route', 'refresh', 'logout', 'search', 'inbox', 'send', 'alert', 'outbox', 'trash', 'all', 'back', 'reply', 'forward', 'paperclip', 'download', 'close']);
+    const allowed = new Set(['mail', 'compose', 'route', 'refresh', 'logout', 'search', 'inbox', 'send', 'alert', 'outbox', 'trash', 'junk', 'all', 'back', 'reply', 'forward', 'paperclip', 'download', 'close']);
     const safeName = allowed.has(name) ? name : 'mail';
     return `<svg class="icon${className ? ` ${esc(className)}` : ''}" aria-hidden="true"><use href="#i-${safeName}"></use></svg>`;
   }
@@ -478,7 +502,7 @@
       return;
     }
 
-    const inTrash = message.folder === 'trash';
+    const inTrash = message.folder === 'trash' || message.folder === 'junk';
     const read = Boolean(message.is_read);
     const attachments = Array.isArray(state.attachments) ? state.attachments : [];
     const showHtml = state.detailMode === 'html' && Boolean(message.html);
@@ -500,7 +524,7 @@
         <button class="button subtle" type="button" data-action="toggle-read">${read ? '标为未读' : '标为已读'}</button>
         ${inTrash
           ? '<button class="button subtle" type="button" data-action="restore">恢复</button><button class="button danger" type="button" data-action="delete-permanent">彻底删除</button>'
-          : `<button class="button danger" type="button" data-action="delete">${icon('trash')}删除</button>`}
+          : `${message.direction === 'in' ? `<button class="button subtle" type="button" data-action="mark-junk">${icon('junk')}标为垃圾</button><button class="button subtle" type="button" data-action="rule-for-sender">过滤发件人</button>` : ''}<button class="button danger" type="button" data-action="delete">${icon('trash')}删除</button>`}
       </div>
     </header>
     <dl class="detail-meta">
@@ -598,6 +622,41 @@
       toast('已恢复');
       loadMessages();
     } catch (error) { showError(error, '恢复失败'); }
+  }
+
+
+  async function markAsJunk() {
+    if (!state.selectedId || !state.message) return;
+    const id = state.selectedId;
+    try {
+      await request(`/api/messages/${encodeURIComponent(id)}`, { method: 'PATCH', body: { folder: 'junk' } });
+      clearDetail();
+      toast('已移入垃圾邮件');
+      loadMessages();
+    } catch (error) { showError(error, '操作失败'); }
+  }
+
+  function openSenderFilter() {
+    if (!state.message || !state.message.from_email) return;
+    const email = String(state.message.from_email || '').trim().toLowerCase();
+    const domain = email.includes('@') ? email.split('@').pop() : email;
+    if (!domain) { toast('无法识别该邮件的发件域名'); return; }
+    state.filterDraft = {
+      id: null,
+      name: `拦截 ${domain}`,
+      mailbox: defaultScopeMailbox(),
+      match: 'all',
+      conditions: [{ field: 'domain', op: 'domain_is', value: domain }],
+      action: 'junk',
+      enabled: true
+    };
+    state.filterPreview = null;
+    clearDetail();
+    setView('routing');
+    loadRouting().then(() => {
+      const target = dom.routingContent.querySelector('#filter-editor-section');
+      if (target) target.scrollIntoView({ block: 'start' });
+    });
   }
 
   async function downloadAttachment(id, button) {
@@ -773,7 +832,172 @@
     return action.value[0] || '';
   }
 
+  function isAdminUser() {
+    return (state.routing && state.routing.access && state.routing.access.role === 'admin') || state.identity?.role === 'admin';
+  }
+
+  function defaultScopeMailbox() {
+    if (isAdminUser()) return '*';
+    return state.identity?.account || state.routing?.access?.account || '';
+  }
+
+  function newFilterDraft() {
+    return {
+      id: null,
+      name: '',
+      mailbox: defaultScopeMailbox(),
+      match: 'all',
+      conditions: [{ field: 'domain', op: 'domain_is', value: '' }],
+      action: 'junk',
+      enabled: true
+    };
+  }
+
+  function ensureFilterDraft() {
+    if (!state.filterDraft) state.filterDraft = newFilterDraft();
+    return state.filterDraft;
+  }
+
+  function opsForField(field) {
+    if (field === 'domain') return ['domain_is', 'contains', 'equals', 'not_contains'];
+    if (field === 'has_attachment') return ['equals'];
+    return ['contains', 'equals', 'not_contains'];
+  }
+
+  function syncFilterDraftFromDom() {
+    const form = dom.routingContent.querySelector('form[data-form="filter-rule"]');
+    if (!form || !state.filterDraft) return;
+    const draft = state.filterDraft;
+    const pick = (name) => form.querySelector(`[name="${name}"]`);
+    const nameEl = pick('name');
+    const mbEl = pick('mailbox');
+    const matchEl = pick('match');
+    const actionEl = pick('action');
+    const enabledEl = pick('enabled');
+    if (nameEl) draft.name = String(nameEl.value || '');
+    if (mbEl) draft.mailbox = String(mbEl.value || '').trim() || draft.mailbox;
+    if (matchEl && (matchEl.value === 'all' || matchEl.value === 'any')) draft.match = matchEl.value;
+    if (actionEl && FILTER_ACTION_LABELS[actionEl.value]) draft.action = actionEl.value;
+    if (enabledEl) draft.enabled = Boolean(enabledEl.checked);
+    form.querySelectorAll('[data-cond-row]').forEach((rowEl) => {
+      const idx = Number(rowEl.dataset.condRow);
+      if (!Number.isInteger(idx) || !draft.conditions[idx]) return;
+      const fieldEl = rowEl.querySelector('[data-cond-key="field"]');
+      const opEl = rowEl.querySelector('[data-cond-key="op"]');
+      const valEl = rowEl.querySelector('[data-cond-key="value"]');
+      const field = fieldEl && FILTER_FIELD_LABELS[fieldEl.value] ? fieldEl.value : draft.conditions[idx].field;
+      draft.conditions[idx].field = field;
+      const op = field === 'has_attachment' ? 'equals' : (opEl && opsForField(field).includes(opEl.value) ? opEl.value : opsForField(field)[0]);
+      draft.conditions[idx].op = op;
+      if (field === 'has_attachment') {
+        draft.conditions[idx].value = valEl && valEl.value === 'no' ? 'no' : 'yes';
+      } else if (valEl) {
+        draft.conditions[idx].value = String(valEl.value || '');
+      }
+    });
+  }
+
+  function conditionSummary(cond) {
+    const field = FILTER_FIELD_LABELS[cond.field] || cond.field;
+    if (cond.field === 'has_attachment') return `<span class="filter-chip"><b>附件</b>${cond.value === 'yes' ? '有附件' : '无附件'}</span>`;
+    const op = FILTER_OP_LABELS[cond.op] || cond.op;
+    return `<span class="filter-chip"><b>${esc(field)}</b>${esc(op)} “${esc(cond.value)}”</span>`;
+  }
+
+  function actionBadge(action) {
+    const cls = action === 'junk' ? 'ok' : (action === 'discard' || action === 'reject' ? 'danger' : 'off');
+    return `<span class="badge ${cls}">${esc(FILTER_ACTION_LABELS[action] || action)}</span>`;
+  }
+
+  function renderConditionRow(cond, idx) {
+    const ops = opsForField(cond.field);
+    const op = ops.includes(cond.op) ? cond.op : ops[0];
+    const fieldOptions = FILTER_FIELD_OPTIONS.map((item) => `<option value="${item.value}" ${item.value === cond.field ? 'selected' : ''}>${item.label}</option>`).join('');
+    const opOptions = ops.map((value) => `<option value="${value}" ${value === op ? 'selected' : ''}>${FILTER_OP_LABELS[value]}</option>`).join('');
+    const placeholder = cond.field === 'domain' ? '例如 fuckattract.com' : cond.field === 'from' || cond.field === 'to' ? 'name@example.com' : '输入关键词';
+    const valueControl = cond.field === 'has_attachment'
+      ? `<select class="route-control" data-cond-key="value" aria-label="附件判断"><option value="yes" ${cond.value !== 'no' ? 'selected' : ''}>有附件</option><option value="no" ${cond.value === 'no' ? 'selected' : ''}>无附件</option></select>`
+      : `<input class="route-control" type="text" maxlength="200" data-cond-key="value" value="${esc(cond.value)}" placeholder="${esc(placeholder)}" aria-label="条件内容">`;
+    return `<div class="filter-cond-row" data-cond-row="${idx}">
+      <select class="route-control" data-cond-key="field" aria-label="条件字段">${fieldOptions}</select>
+      <select class="route-control" data-cond-key="op" aria-label="匹配方式" ${cond.field === 'has_attachment' ? 'disabled' : ''}>${opOptions}</select>
+      <div class="cond-value-wrap">${valueControl}</div>
+      <button type="button" class="button subtle cond-remove-btn" data-action="cond-remove" data-cond-index="${idx}" aria-label="移除条件">移除</button>
+    </div>`;
+  }
+
+  function renderFilterPreview() {
+    const pv = state.filterPreview;
+    if (!pv) return '<span class="route-note">提示：保存「直接丢弃」规则前，建议先点「测试匹配」确认不会误伤正常邮件。</span>';
+    if (pv.loading) return '<span class="route-note">正在测试匹配…</span>';
+    if (pv.error) return `<span style="color:var(--red)">测试失败：${esc(pv.error)}</span>`;
+    const rows = (pv.matches || []).map((m) => `<div class="filter-preview-row"><span class="route-note">${esc(formatDate(m.created_at, true))} · ${esc(FOLDER_LABELS[m.folder] || m.folder)}</span><br>${esc(m.from_name ? `${m.from_name} <${m.from_email}>` : m.from_email)} — ${esc(m.subject || '(无主题)')}</div>`).join('');
+    return `<div><strong>预览结果</strong>：最近扫描 ${Number(pv.scanned) || 0} 封来信，匹配 <strong>${Number(pv.matched_count) || 0}</strong> 封${pv.basis === 'snippet' ? '<span class="route-note">（预览检索发件人、主题与正文前 300 字摘要；实际规则对完整正文生效）</span>' : ''}</div>${rows || '<div class="route-note">没有匹配到邮件</div>'}`;
+  }
+
+  function renderFilterEditor() {
+    const draft = ensureFilterDraft();
+    const admin = isAdminUser();
+    const accountMailbox = defaultScopeMailbox();
+    const mailboxControl = admin
+      ? `<input name="mailbox" class="route-control" value="${esc(draft.mailbox || '*')}" placeholder="* 或 contact@akaros.si" spellcheck="false">`
+      : `<input name="mailbox" class="route-control" value="${esc(accountMailbox)}" readonly>`;
+    const actionOptions = FILTER_ACTION_OPTIONS.map((item) => `<option value="${item.value}" ${item.value === draft.action ? 'selected' : ''}>${item.label}</option>`).join('');
+    return `<div class="filter-editor" id="filter-editor-section" data-filter-editor>
+      <div class="filter-editor-head">
+        <h4>${draft.id ? '编辑过滤规则' : '新建过滤规则'}</h4>
+        ${draft.id ? '<button type="button" class="button subtle" data-action="filter-cancel-edit">取消编辑</button>' : ''}
+      </div>
+      <form class="route-form" data-form="filter-rule">
+        <div class="filter-editor-grid">
+          <label class="route-field">规则名称（可选）<input name="name" class="route-control" maxlength="80" value="${esc(draft.name)}" placeholder="例如：拦截成人垃圾域名"></label>
+          <label class="route-field">适用邮箱${mailboxControl}</label>
+          <label class="route-field">条件关系<select name="match" class="route-control"><option value="all" ${draft.match === 'all' ? 'selected' : ''}>满足全部条件（AND）</option><option value="any" ${draft.match === 'any' ? 'selected' : ''}>满足任一条件（OR）</option></select></label>
+          <label class="route-field">执行动作<select name="action" class="route-control">${actionOptions}</select></label>
+        </div>
+        ${admin ? '<p class="route-note">适用邮箱填 * 表示作用于全部邮箱；也可填某个 @akaros.si 地址只过滤发往该地址的邮件。</p>' : ''}
+        <div class="route-field">
+          <span>匹配条件（${draft.conditions.length}/10）</span>
+          <div class="filter-cond-list">${draft.conditions.map((cond, idx) => renderConditionRow(cond, idx)).join('')}</div>
+          <div><button type="button" class="button subtle" data-action="cond-add" ${draft.conditions.length >= 10 ? 'disabled' : ''}>+ 添加条件</button></div>
+        </div>
+        <label class="route-check"><input name="enabled" type="checkbox" ${draft.enabled ? 'checked' : ''}>启用此规则</label>
+        <div class="filter-form-actions">
+          <button type="button" class="button subtle" data-action="filter-preview">测试匹配（近 200 封）</button>
+          <button type="submit" class="button primary">${draft.id ? '保存规则' : '添加规则'}</button>
+        </div>
+        <div class="filter-preview" id="filter-preview-box">${renderFilterPreview()}</div>
+      </form>
+    </div>`;
+  }
+
+  function renderFilterRuleCard(rule, idx, total) {
+    const scopeLabel = rule.mailbox === '*' ? '全部邮箱' : rule.mailbox;
+    const joiner = rule.match === 'any' ? ' <strong>或</strong> ' : ' <strong>且</strong> ';
+    const summary = rule.conditions.map(conditionSummary).join(joiner);
+    return `<div class="filter-rule-card${rule.enabled ? '' : ' disabled'}">
+      <div class="filter-rule-head">
+        <div class="filter-rule-title"><span class="filter-order">#${idx + 1}</span><strong>${esc(rule.name || '未命名规则')}</strong><span class="badge">${esc(scopeLabel)}</span>${actionBadge(rule.action)}${rule.enabled ? '' : '<span class="badge off">已停用</span>'}</div>
+        <div class="filter-rule-btns">
+          <button type="button" class="button subtle" data-action="filter-up" data-filter-id="${esc(rule.id)}" ${idx === 0 ? 'disabled' : ''}>上移</button>
+          <button type="button" class="button subtle" data-action="filter-down" data-filter-id="${esc(rule.id)}" ${idx === total - 1 ? 'disabled' : ''}>下移</button>
+          <button type="button" class="button subtle" data-action="filter-toggle" data-filter-id="${esc(rule.id)}" data-enabled="${rule.enabled ? '1' : '0'}">${rule.enabled ? '停用' : '启用'}</button>
+          <button type="button" class="button subtle" data-action="filter-edit" data-filter-id="${esc(rule.id)}">编辑</button>
+          <button type="button" class="button subtle" data-action="filter-delete" data-filter-id="${esc(rule.id)}">删除</button>
+        </div>
+      </div>
+      <div class="filter-cond-summary">${summary || '<span class="route-note">（无条件内容）</span>'}</div>
+    </div>`;
+  }
+
+  function destinationDatalistHtml() {
+    const list = state.routing && Array.isArray(state.routing.destinations) ? state.routing.destinations : [];
+    const emails = list.map((item) => String(item.email || '')).filter(Boolean);
+    return `<datalist id="verified-destinations">${emails.map((email) => `<option value="${esc(email)}"></option>`).join('')}</datalist>`;
+  }
+
   function renderRouting() {
+    const scrollTop = dom.routingPanel.scrollTop;
     if (state.loadingRouting && !state.routing) {
       dom.routingContent.innerHTML = '<div class="loading-state">加载中…</div>';
       return;
@@ -788,41 +1012,59 @@
     }
 
     const routing = state.routing;
-    const settings = routing.settings || {};
-    const rules = (Array.isArray(routing.rules) ? routing.rules : []).filter((rule) => {
-      const matchers = Array.isArray(rule.matchers) ? rule.matchers : [];
-      return matchers.some((matcher) => matcher.type === 'literal' && matcher.field === 'to');
-    });
-    const catchAll = Array.isArray(routing.catch_all) ? (routing.catch_all[0] || {}) : (routing.catch_all || {});
-    const catchAction = routingAction(catchAll);
-    const action = ['worker', 'drop', 'forward'].includes(catchAction.type) ? catchAction.type : 'drop';
-    const catchDestination = actionDestination(catchAction);
+    const policy = routing.default_forwarding || { enabled: Boolean(routing.settings?.enabled), action: 'worker', destination: '' };
+    const action = ['worker', 'drop', 'forward'].includes(policy.action) ? policy.action : 'worker';
+    const catchDestination = policy.destination || '';
+    const adminEnabled = routing.admin_enabled !== undefined ? Boolean(routing.admin_enabled) : policy.admin_enabled !== false;
     const canManageCatchAll = routing.access?.manage_catch_all !== false;
     const accountOnly = routing.access?.role === 'account' || state.identity?.role === 'account';
     const accountAddress = routing.access?.account || state.identity?.account || '';
+    const rules = Array.isArray(routing.rules) ? routing.rules.filter((rule) => routingRuleAddress(rule) && routingRuleAddress(rule) !== '全部') : [];
+    const cfInfo = routing.cf_routing || {};
+    const cfBad = cfInfo.catch_all_enabled === false || cfInfo.zone_enabled === false || (cfInfo.catch_all_action && cfInfo.catch_all_action !== 'worker');
 
-    dom.routingContent.innerHTML = `<div class="routing-header"><div><span class="eyebrow">// SETTINGS</span><h2>邮箱设置</h2></div><span class="badge ${settings.enabled ? 'ok' : 'off'}">${settings.enabled ? '转发已启用' : '转发未启用'}</span></div>
+    dom.routingContent.innerHTML = `<div class="routing-header"><div><span class="eyebrow">// SETTINGS</span><h2>邮箱设置</h2></div><span class="badge ${policy.enabled ? 'ok' : 'off'}">${policy.enabled ? '默认转发已启用' : '外部转发已停用（仅留信）'}</span></div>
+      ${destinationDatalistHtml()}
+      ${cfBad ? `<div class="route-help error">提示：Cloudflare 入口投递当前异常（zone_enabled=${esc(String(cfInfo.zone_enabled))}, catch_all=${esc(String(cfInfo.catch_all_enabled))} / ${esc(String(cfInfo.catch_all_action || ''))}）。正常情况下 Cloudflare catch-all 应保持开启并投递到 Worker。</div>` : ''}
       <div class="route-grid">
         ${canManageCatchAll ? `<section class="route-card wide">
           <h3>默认转发规则</h3>
           <form class="route-form catch-all-form" data-form="catch-all">
-            <label class="route-check"><input name="enabled" type="checkbox" ${catchAll.enabled ? 'checked' : ''}>启用</label>
+            <label class="route-check"><input name="enabled" type="checkbox" ${policy.enabled ? 'checked' : ''}>启用</label>
             <label class="route-field">处理方式<select name="action" data-action-select>
               <option value="worker" ${action === 'worker' ? 'selected' : ''}>按转发规则处理</option>
-              <option value="drop" ${action === 'drop' ? 'selected' : ''}>丢弃</option>
               <option value="forward" ${action === 'forward' ? 'selected' : ''}>转发到指定地址</option>
+              <option value="drop" ${action === 'drop' ? 'selected' : ''}>丢弃</option>
             </select></label>
-            <label class="route-field" data-destination-field ${action !== 'forward' ? 'hidden' : ''}>目标地址<input name="destination" type="email" value="${esc(catchDestination)}" ${action === 'forward' ? 'required' : ''}></label>
+            <label class="route-field" data-destination-field ${action !== 'forward' ? 'hidden' : ''}>目标地址<input name="destination" type="email" list="verified-destinations" value="${esc(catchDestination)}" ${action === 'forward' ? 'required' : ''}></label>
             <button class="button primary" type="submit">保存</button>
           </form>
+          <div class="route-help" style="margin-top:12px;margin-bottom:0">
+            <strong>说明：</strong>这里的「启用」只控制外部转发，不会关闭 Cloudflare 收信入口（catch-all 始终投递到 Worker）。<br>
+            · 不勾选「启用」：仅留信到 Rossi Mail，不进行外部转发。<br>
+            · 勾选「启用」+「按转发规则处理」：按下方已启用的地址规则转发；下方规则全部停用时仅留信不转发。<br>
+            · 勾选「启用」+「转发到指定地址」：未命中下方启用规则的邮件，留信同时额外转发到指定地址。<br>
+            · 勾选「启用」+「丢弃」：未命中下方启用规则的邮件直接丢弃（不保存、不同步）。
+          </div>
+        </section>` : ''}
+
+        ${canManageCatchAll ? `<section class="route-card wide">
+          <form class="route-form inline" data-form="admin-mailbox" style="align-items:end">
+            <label class="route-check"><input name="admin_enabled" type="checkbox" ${adminEnabled ? 'checked' : ''}><strong>启用管理员邮箱</strong></label>
+            <button class="button primary" type="submit" style="margin-left:auto">保存</button>
+          </form>
+          <div class="route-help" style="margin-top:10px;margin-bottom:0">
+            勾选（默认，当前状态）：所有正常留存的邮件都会投递到管理员邮箱 <strong>admin@akaros.si</strong>（即外置 IMAP / Apple Mail 桥账户）。<br>
+            取消勾选并保存：之后新收到的邮件只留在 Rossi Mail 网页邮箱（外部转发规则照常执行），<strong>不再投递到管理员邮箱 IMAP</strong>；已投递到 IMAP 的历史邮件保留不动。移入「垃圾邮件」箱的邮件始终不进管理员邮箱。
+          </div>
         </section>` : ''}
 
         <section class="route-card wide">
-          <div class="route-card-head"><h3>转发规则</h3><span class="count">${rules.length}</span></div>
+          <div class="route-card-head"><h3>收件地址转发规则</h3><span class="count">${rules.length}</span></div>
+          <p class="route-note" style="margin-bottom:12px">每条启用规则只作用于对应收件地址（目标邮箱需已在 Cloudflare 验证）。命中时保留本邮箱副本并同步管理员邮箱，同时额外转发到目标地址。</p>
           <div class="rule-list">${rules.length ? rules.map((rule) => {
             const ruleAction = routingAction(rule);
-            const type = ruleAction.type || '';
-            const target = type === 'forward' ? actionDestination(ruleAction) : type === 'worker' ? '按规则处理' : type === 'drop' ? '丢弃' : type;
+            const target = actionDestination(ruleAction) || (ruleAction.type === 'worker' ? '按规则处理' : ruleAction.type || '');
             const address = routingRuleAddress(rule);
             return `<div class="rule-item">
               <div class="rule-address" title="${esc(address)}">${esc(address || '(无地址)')}${rule.name ? `<span class="rule-name">${esc(rule.name)}</span>` : ''}</div>
@@ -833,39 +1075,71 @@
           }).join('') : '<div class="empty-state">无规则</div>'}</div>
           <form class="route-form rule-form" data-form="add-rule">
             <label class="route-field">地址<input name="address" type="email" placeholder="x@akaros.si" value="${esc(accountAddress)}" ${accountOnly ? 'readonly' : ''} required></label>
-            <label class="route-field">目标地址<input name="destination" type="email" required></label>
+            <label class="route-field">目标地址<input name="destination" type="email" list="verified-destinations" required></label>
             <label class="route-field">名称<input name="name" type="text"></label>
             <label class="route-check"><input name="enabled" type="checkbox" checked>启用</label>
             <button class="button primary" type="submit">添加</button>
           </form>
         </section>
 
-        <section class="route-card wide">
+        ${canManageCatchAll ? `<section class="route-card wide">
           <h3>添加目标地址</h3>
           <form class="route-form inline route-destination-form" data-form="add-destination">
             <label class="route-field">邮箱<input name="email" type="email" required></label>
             <button class="button primary" type="submit">添加</button>
           </form>
+          <p class="route-note">添加新目标地址时 Cloudflare 会向该邮箱发送验证邮件，验证通过后才能作为外部转发目标。</p>
+        </section>` : ''}
+
+        <section class="route-card wide" id="filter-rules-section">
+          <div class="route-card-head">
+            <h3>过滤与丢弃规则</h3>
+            <div class="filter-rule-btns"><span class="count">${state.filterRules.length}</span><button type="button" class="button subtle" data-action="filter-new">+ 新建空白规则</button></div>
+          </div>
+          <div class="route-help">
+            <strong>匹配方式（参考 Sieve / Gmail / Outlook 规则模型）：</strong>按 <strong>#1 → 最后</strong> 的顺序逐条匹配，<strong>命中第一条规则后停止</strong>执行后续规则；未命中任何规则的正常邮件默认进入收件箱。<br>
+            · <strong>移入垃圾邮件</strong>：进入左侧「垃圾邮件」箱，可在网页查看或恢复；不会转发到外部地址，也不会进入管理员邮箱 IMAP。<br>
+            · <strong>直接丢弃</strong>：不保存到数据库、不同步 IMAP、不给发件人退信（静默丢弃）。<br>
+            · <strong>拒收退信</strong>：在 SMTP 阶段退回发件方（消息不入库）。<br>
+            · <strong>保留收件箱</strong>：白名单，命中后强制保留进收件箱并跳过后续过滤规则。
+          </div>
+          ${state.filterRulesError ? `<div class="route-help error">规则加载失败：${esc(state.filterRulesError)}<br><button class="text-button" type="button" data-action="retry-routing">重试</button></div>` : ''}
+          <div class="filter-rule-list">${state.filterRules.length
+            ? state.filterRules.map((rule, idx) => renderFilterRuleCard(rule, idx, state.filterRules.length)).join('')
+            : '<div class="empty-state">暂无过滤规则，所有来信默认进入收件箱。可在下方添加自定义规则。</div>'}</div>
+          ${renderFilterEditor()}
         </section>
       </div>`;
+    dom.routingPanel.scrollTop = scrollTop;
   }
 
   async function loadRouting() {
     const ticket = ++state.routingRequest;
     state.loadingRouting = true;
     state.routingError = '';
+    state.filterRulesError = '';
     renderRouting();
     try {
-      const data = await request('/api/routing');
+      const [routingRes, filterRes] = await Promise.allSettled([
+        request('/api/routing'),
+        request('/api/filter-rules')
+      ]);
       if (ticket !== state.routingRequest) return;
-      state.routing = data || {};
-    } catch (error) {
-      if (ticket !== state.routingRequest) return;
-      state.routingError = error.message || '加载失败';
-      showError(error, '加载失败');
+      if (routingRes.status === 'fulfilled') {
+        state.routing = routingRes.value || {};
+      } else {
+        state.routingError = routingRes.reason?.message || '加载失败';
+        showError(routingRes.reason, '加载失败');
+      }
+      if (filterRes.status === 'fulfilled') {
+        state.filterRules = filterRes.value && Array.isArray(filterRes.value.rules) ? filterRes.value.rules : [];
+      } else {
+        state.filterRulesError = filterRes.reason?.message || '加载失败';
+      }
     } finally {
       if (ticket === state.routingRequest) {
         state.loadingRouting = false;
+        if (!state.filterDraft) state.filterDraft = newFilterDraft();
         renderRouting();
       }
     }
@@ -877,6 +1151,10 @@
 
   async function submitRoutingForm(form) {
     const kind = form.dataset.form;
+    if (kind === 'filter-rule') {
+      await submitFilterRule(form);
+      return;
+    }
     const values = new FormData(form);
     setFormBusy(form, true);
     try {
@@ -890,13 +1168,17 @@
             enabled: values.get('enabled') === 'on'
           }
         });
-        toast('已添加');
+        toast('已添加转发规则');
       } else if (kind === 'catch-all') {
-        const action = String(values.get('action') || 'drop');
+        const action = String(values.get('action') || 'worker');
         const body = { enabled: values.get('enabled') === 'on', action };
         if (action === 'forward') body.destination = String(values.get('destination') || '').trim();
         await request('/api/routing/catch-all', { method: 'PUT', body });
-        toast('已保存');
+        toast(body.enabled ? '已保存默认转发规则' : '已保存：关闭外部转发，仅留信');
+      } else if (kind === 'admin-mailbox') {
+        const adminEnabled = values.get('admin_enabled') === 'on';
+        await request('/api/routing/catch-all', { method: 'PUT', body: { admin_enabled: adminEnabled } });
+        toast(adminEnabled ? '已启用管理员邮箱投递' : '已停用管理员邮箱投递（新邮件仅留网页邮箱）');
       } else if (kind === 'add-destination') {
         await request('/api/routing/destinations', {
           method: 'POST',
@@ -908,6 +1190,151 @@
     } catch (error) {
       showError(error);
       setFormBusy(form, false);
+    }
+  }
+
+  function buildFilterPayload() {
+    const draft = ensureFilterDraft();
+    const match = draft.match === 'any' ? 'any' : 'all';
+    const conditions = draft.conditions.map((c) => ({
+      field: c.field,
+      op: c.field === 'has_attachment' ? 'equals' : c.op,
+      value: c.field === 'has_attachment' ? (c.value === 'no' ? 'no' : 'yes') : String(c.value || '').trim()
+    }));
+    if (!conditions.length) throw new Error('至少需要一条匹配条件');
+    if (conditions.some((c) => !c.value)) throw new Error('请填写所有条件的内容（或移除空白条件）');
+    const body = {
+      name: String(draft.name || '').trim(),
+      mailbox: String(draft.mailbox || '').trim() || '*',
+      match,
+      conditions,
+      action: draft.action,
+      enabled: Boolean(draft.enabled)
+    };
+    if (!isAdminUser()) body.mailbox = defaultScopeMailbox();
+    return body;
+  }
+
+  async function submitFilterRule(form) {
+    syncFilterDraftFromDom();
+    let payload;
+    try {
+      payload = buildFilterPayload();
+    } catch (error) {
+      toast(error.message || '条件填写不完整');
+      return;
+    }
+    const editingId = state.filterDraft?.id || null;
+    setFormBusy(form, true);
+    try {
+      if (editingId) {
+        await request(`/api/filter-rules/${encodeURIComponent(editingId)}`, { method: 'PUT', body: payload });
+      } else {
+        await request('/api/filter-rules', { method: 'POST', body: payload });
+      }
+      state.filterDraft = newFilterDraft();
+      state.filterPreview = null;
+      toast(editingId ? '过滤规则已保存' : '过滤规则已添加');
+      await loadRouting();
+    } catch (error) {
+      showError(error, '保存失败');
+      setFormBusy(form, false);
+    }
+  }
+
+  async function runFilterPreview(button) {
+    syncFilterDraftFromDom();
+    let payload;
+    try {
+      payload = buildFilterPayload();
+    } catch (error) {
+      toast(error.message || '请先完善条件');
+      return;
+    }
+    button.disabled = true;
+    state.filterPreview = { loading: true };
+    const box = dom.routingContent.querySelector('#filter-preview-box');
+    if (box) box.innerHTML = renderFilterPreview();
+    try {
+      const body = { match: payload.match, conditions: payload.conditions };
+      if (payload.mailbox && payload.mailbox !== '*') body.mailbox = payload.mailbox;
+      const data = await request('/api/filter-rules/preview', { method: 'POST', body });
+      state.filterPreview = data || {};
+    } catch (error) {
+      state.filterPreview = { error: error.message || '请求失败' };
+    } finally {
+      const target = dom.routingContent.querySelector('#filter-preview-box');
+      if (target) target.innerHTML = renderFilterPreview();
+      const btn = dom.routingContent.querySelector('[data-action="filter-preview"]');
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function moveFilterRule(id, direction) {
+    syncFilterDraftFromDom();
+    const list = state.filterRules.slice();
+    const idx = list.findIndex((r) => r.id === id);
+    const target = idx + direction;
+    if (idx < 0 || target < 0 || target >= list.length) return;
+    const [moved] = list.splice(idx, 1);
+    list.splice(target, 0, moved);
+    const prev = state.filterRules;
+    state.filterRules = list;
+    renderRouting();
+    try {
+      await request('/api/filter-rules/reorder', { method: 'PUT', body: { ids: list.map((r) => r.id) } });
+    } catch (error) {
+      state.filterRules = prev;
+      renderRouting();
+      showError(error, '调整顺序失败');
+    }
+  }
+
+  async function toggleFilterRule(button) {
+    syncFilterDraftFromDom();
+    const id = button.dataset.filterId;
+    const enabled = button.dataset.enabled !== '1';
+    button.disabled = true;
+    try {
+      await request(`/api/filter-rules/${encodeURIComponent(id)}`, { method: 'PUT', body: { enabled } });
+      await loadRouting();
+    } catch (error) {
+      showError(error, '操作失败');
+      button.disabled = false;
+    }
+  }
+
+  function editFilterRule(id) {
+    const rule = state.filterRules.find((r) => r.id === id);
+    if (!rule) return;
+    state.filterDraft = {
+      id: rule.id,
+      name: rule.name || '',
+      mailbox: rule.mailbox || '*',
+      match: rule.match === 'any' ? 'any' : 'all',
+      conditions: (rule.conditions || []).map((c) => ({ field: c.field, op: c.op, value: String(c.value ?? '') })),
+      action: rule.action,
+      enabled: Boolean(rule.enabled)
+    };
+    if (!state.filterDraft.conditions.length) state.filterDraft.conditions.push({ field: 'domain', op: 'domain_is', value: '' });
+    state.filterPreview = null;
+    renderRouting();
+    const target = dom.routingContent.querySelector('#filter-editor-section');
+    if (target) target.scrollIntoView({ block: 'start' });
+  }
+
+  async function deleteFilterRule(button) {
+    const id = button.dataset.filterId;
+    if (!window.confirm('删除这条过滤规则？')) return;
+    button.disabled = true;
+    try {
+      await request(`/api/filter-rules/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (state.filterDraft?.id === id) state.filterDraft = newFilterDraft();
+      toast('已删除过滤规则');
+      await loadRouting();
+    } catch (error) {
+      showError(error, '删除失败');
+      button.disabled = false;
     }
   }
 
@@ -1055,13 +1482,41 @@
 
   dom.app.addEventListener('change', (event) => {
     const select = event.target.closest('[data-action-select]');
-    if (!select) return;
-    const form = select.closest('form');
-    const field = form.querySelector('[data-destination-field]');
-    const input = field.querySelector('input');
-    const forward = select.value === 'forward';
-    field.hidden = !forward;
-    input.required = forward;
+    if (select) {
+      const form = select.closest('form');
+      const field = form.querySelector('[data-destination-field]');
+      const input = field.querySelector('input');
+      const forward = select.value === 'forward';
+      field.hidden = !forward;
+      input.required = forward;
+    }
+    const editorTarget = event.target.closest('[data-filter-editor]');
+    if (editorTarget) {
+      const fieldEl = event.target.closest('[data-cond-key="field"]');
+      const rowEl = event.target.closest('[data-cond-row]');
+      if (fieldEl && rowEl && state.filterDraft) {
+        const idx = Number(rowEl.dataset.condRow);
+        const oldVal = state.filterDraft.conditions[idx]?.value;
+        syncFilterDraftFromDom();
+        if (state.filterDraft.conditions[idx]) {
+          const f = state.filterDraft.conditions[idx].field;
+          state.filterDraft.conditions[idx].op = opsForField(f)[0];
+          if (f === 'has_attachment') state.filterDraft.conditions[idx].value = 'yes';
+          else if (oldVal === 'yes' || oldVal === 'no') state.filterDraft.conditions[idx].value = '';
+        }
+      } else {
+        syncFilterDraftFromDom();
+      }
+      if (fieldEl && rowEl) {
+        renderRouting();
+        const nextRow = dom.routingContent.querySelector(`[data-cond-row="${rowEl.dataset.condRow}"] [data-cond-key="field"]`);
+        if (nextRow) nextRow.focus();
+      }
+    }
+  });
+
+  dom.app.addEventListener('input', (event) => {
+    if (event.target.closest('[data-filter-editor]')) syncFilterDraftFromDom();
   });
 
   dom.app.addEventListener('click', (event) => {
@@ -1101,6 +1556,36 @@
       case 'restore': restoreMessage(); break;
       case 'body-text': state.detailMode = 'text'; renderDetail(); break;
       case 'body-html': state.detailMode = 'html'; renderDetail(); break;
+      case 'mark-junk': markAsJunk(); break;
+      case 'rule-for-sender': openSenderFilter(); break;
+      case 'filter-new': syncFilterDraftFromDom(); state.filterDraft = newFilterDraft(); state.filterPreview = null; renderRouting(); dom.routingContent.querySelector('#filter-editor-section')?.scrollIntoView({ block: 'start' }); break;
+      case 'filter-cancel-edit': state.filterDraft = newFilterDraft(); state.filterPreview = null; renderRouting(); break;
+      case 'cond-add': {
+        syncFilterDraftFromDom();
+        if (state.filterDraft.conditions.length < 10) {
+          const lastField = state.filterDraft.conditions[state.filterDraft.conditions.length - 1]?.field || 'domain';
+          state.filterDraft.conditions.push(lastField === 'domain' ? { field: 'from', op: 'contains', value: '' } : { field: 'domain', op: 'domain_is', value: '' });
+        }
+        renderRouting();
+        break;
+      }
+      case 'cond-remove': {
+        syncFilterDraftFromDom();
+        const idx = Number(button.dataset.condIndex);
+        if (Number.isInteger(idx) && state.filterDraft.conditions.length > 1) {
+          state.filterDraft.conditions.splice(idx, 1);
+          renderRouting();
+        } else {
+          toast('每条规则至少保留一个条件');
+        }
+        break;
+      }
+      case 'filter-up': moveFilterRule(button.dataset.filterId, -1); break;
+      case 'filter-down': moveFilterRule(button.dataset.filterId, 1); break;
+      case 'filter-toggle': toggleFilterRule(button); break;
+      case 'filter-edit': syncFilterDraftFromDom(); editFilterRule(button.dataset.filterId); break;
+      case 'filter-delete': deleteFilterRule(button); break;
+      case 'filter-preview': runFilterPreview(button); break;
       case 'download': downloadAttachment(button.dataset.attachmentId, button); break;
       case 'retry-list': loadMessages(); break;
       case 'retry-routing': loadRouting(); break;

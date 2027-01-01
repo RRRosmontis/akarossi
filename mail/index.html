@@ -16,8 +16,8 @@
   <link rel="icon" type="image/svg+xml" href="https://cdn.rrrosmontis.icu/rossi/favicon-84a4ba4f496d.svg">
   <link rel="preconnect" href="https://cdn.rrrosmontis.icu" crossorigin>
   <link rel="preload" href="https://cdn.rrrosmontis.icu/rossi/saira-9d050fc5a01c.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="/mail/styles.css?v=4">
-  <script src="/mail/app.js?v=9" defer></script>
+  <link rel="stylesheet" href="/mail/styles.css?v=5">
+  <script src="/mail/app.js?v=10" defer></script>
 </head>
 <body>
   <svg class="svg-sprite" aria-hidden="true">
@@ -32,6 +32,7 @@
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.6 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.6a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4m0 4h.01"/></symbol>
     <symbol id="i-outbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="m5.5 5.5 1-3h11l1 3L22 12v7a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-7Z"/><path d="M7 13 17 3m-5 0h5v5"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2m3 0-1 15H6L5 6m5 4v7m4-7v7"/></symbol>
+    <symbol id="i-junk" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3Z"/><path d="M12 8v5m0 3h.01"/></symbol>
     <symbol id="i-all" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M4 9h16M9 20V9"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
     <symbol id="i-reply" viewBox="0 0 24 24"><path d="m9 17-7-5 7-5v3c8 0 11 3 13 9-3-5-7-5-13-5Z"/></symbol>
@@ -81,7 +82,6 @@
   <div id="app" class="app" hidden>
     <header class="topbar glass">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">R</span>
         <span class="brand-name">ROSSI <strong>MAIL</strong></span>
       </div>
       <div class="function-rotator" aria-hidden="true">
@@ -113,6 +113,7 @@
           <span class="nav-section-label">// MAILBOX</span>
           <button type="button" data-folder="inbox" class="nav-item active"><svg class="icon"><use href="#i-inbox"></use></svg><span>收件箱</span><small>INBOX</small></button>
           <button type="button" data-folder="sent" class="nav-item"><svg class="icon"><use href="#i-send"></use></svg><span>已发送</span><small>SENT</small></button>
+          <button type="button" data-folder="junk" class="nav-item"><svg class="icon"><use href="#i-junk"></use></svg><span>垃圾邮件</span><small>JUNK</small></button>
           <button type="button" data-folder="trash" class="nav-item"><svg class="icon"><use href="#i-trash"></use></svg><span>垃圾箱</span><small>TRASH</small></button>
           <button type="button" data-folder="all" class="nav-item"><svg class="icon"><use href="#i-all"></use></svg><span>全部邮件</span><small>ALL</small></button>
           <details class="status-folders">
@@ -141,6 +142,7 @@
             <option value="sent">已发送</option>
             <option value="outbox">发件箱</option>
             <option value="failed">发件失败</option>
+            <option value="junk">垃圾邮件</option>
             <option value="trash">垃圾箱</option>
             <option value="all">全部邮件</option>
           </select>
