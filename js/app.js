@@ -316,7 +316,7 @@
                 const fullInput = `${inputText}\n[当前用户所在地区时间为 ${getLocalTime()}，非必要无需对时间信息进行特地回复。无需对提供的时间信息做出质疑，它是准确的。]`;
                 const controller = new AbortController();
                 const timeoutId = setTimeout(() => controller.abort(), 30000);
-                const response = await fetch('https://api.rrrosmontis.icu/v1/chat', {
+                const response = await fetch('https://api.aichat.akaros.si/v1/chat', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json'
