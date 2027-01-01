@@ -1168,19 +1168,7 @@
           `);
     }
 
-    dom.routingContent.innerHTML = `<div class="routing-header"><div><span class="eyebrow">// SETTINGS</span><h2>邮箱设置</h2></div><span class="badge ${policy.enabled ? 'ok' : 'off'}">${policy.enabled ? '默认转发已启用' : '外部转发已停用（仅留信）'}</span></div>
-      ${destinationDatalistHtml()}
-      ${cfBad ? `<div class="route-help error">提示：Cloudflare 入口投递当前异常（zone_enabled=${esc(String(cfInfo.zone_enabled))}, catch_all=${esc(String(cfInfo.catch_all_enabled))} / ${esc(String(cfInfo.catch_all_action || ''))}）。正常情况下 Cloudflare catch-all 应保持开启并投递到 Worker。</div>` : ''}
-      <div class="route-grid">
-        <div class="route-card wide" id="forwarding-combined">
-          ${forwardBlocks.join('<div style="border-top:1px solid var(--line);margin:18px 0 16px"></div>')}
-        </div>
-
-        ${canManageCatchAll ? renderSmtpCard() + renderSemanticCard() : ''}<section class="route-card wide" id="filter-rules-section">
-          <div class="route-card-head">
-            <h3>过滤与丢弃规则</h3>
-            <div class="filter-rule-btns"><span class="count">${state.filterRules.length}</span><button type="button" class="button subtle" data-action="filter-new">+ 新建空白规则</button></div>
-          </div>
+    const filterRulesBody = `
           <div class="route-help">
             <strong>匹配方式：</strong>按 <strong>#1 → 最后</strong> 的顺序逐条匹配，<strong>命中第一条规则后停止</strong>执行后续规则；未命中任何规则的正常邮件默认进入收件箱。<br>
             · <strong>移入垃圾邮件</strong>：进入左侧「垃圾邮件」箱，可在网页查看或恢复；不会转发到外部地址；会同步到 IMAP 的「Junk / 垃圾邮件」文件夹，不进 IMAP 收件箱。<br>
@@ -1193,7 +1181,40 @@
             ? state.filterRules.map((rule, idx) => renderFilterRuleCard(rule, idx, state.filterRules.length)).join('')
             : '<div class="empty-state">暂无过滤规则，所有来信默认进入收件箱。可在下方添加自定义规则。</div>'}</div>
           ${renderFilterEditor()}
+    `;
+    const filterRulesSectionAdmin = `
+        <div class="route-card wide" id="spam-filter-combined">
+          <div class="route-card-head"><h3>反垃圾邮件与过滤规则</h3></div>
+          ${renderSemanticCard()}
+          <div style="border-top:1px solid var(--line);margin:20px 0 18px"></div>
+          <div id="filter-rules-section">
+            <div class="route-card-head">
+              <h4 style="margin:0;font-size:15px;font-weight:700">过滤与丢弃规则</h4>
+              <div class="filter-rule-btns"><span class="count">${state.filterRules.length}</span><button type="button" class="button subtle" data-action="filter-new">+ 新建空白规则</button></div>
+            </div>
+            ${filterRulesBody}
+          </div>
+        </div>
+    `;
+    const filterRulesSectionUser = `
+        <section class="route-card wide" id="filter-rules-section">
+          <div class="route-card-head">
+            <h3>过滤与丢弃规则</h3>
+            <div class="filter-rule-btns"><span class="count">${state.filterRules.length}</span><button type="button" class="button subtle" data-action="filter-new">+ 新建空白规则</button></div>
+          </div>
+          ${filterRulesBody}
         </section>
+    `;
+
+    dom.routingContent.innerHTML = `<div class="routing-header"><div><span class="eyebrow">// SETTINGS</span><h2>邮箱设置</h2></div><span class="badge ${policy.enabled ? 'ok' : 'off'}">${policy.enabled ? '默认转发已启用' : '外部转发已停用（仅留信）'}</span></div>
+      ${destinationDatalistHtml()}
+      ${cfBad ? `<div class="route-help error">提示：Cloudflare 入口投递当前异常（zone_enabled=${esc(String(cfInfo.zone_enabled))}, catch_all=${esc(String(cfInfo.catch_all_enabled))} / ${esc(String(cfInfo.catch_all_action || ''))}）。正常情况下 Cloudflare catch-all 应保持开启并投递到 Worker。</div>` : ''}
+      <div class="route-grid">
+        <div class="route-card wide" id="forwarding-combined">
+          ${forwardBlocks.join('<div style="border-top:1px solid var(--line);margin:18px 0 16px"></div>')}
+        </div>
+
+        ${canManageCatchAll ? renderSmtpCard() + filterRulesSectionAdmin : filterRulesSectionUser}
 
         ${renderAddressStatsCard()}
       </div>`;
@@ -1204,10 +1225,10 @@
   function renderSemanticCard() {
     const info = state.semantic;
     if (state.semanticError && !info) {
-      return `<section class="route-card wide"><h3>本地智能语义过滤（色情/交友垃圾兜底）</h3><div class="route-help error">加载失败：${esc(state.semanticError)}<br><button class="text-button" type="button" data-action="retry-routing">重试</button></div></section>`;
+      return `<div id="semantic-filter-section"><h4 style="margin:0 0 12px;font-size:15px;font-weight:700">本地智能语义过滤</h4><div class="route-help error">加载失败：${esc(state.semanticError)}<br><button class="text-button" type="button" data-action="retry-routing">重试</button></div></div>`;
     }
     if (!info || !info.config) {
-      return `<section class="route-card wide"><h3>本地智能语义过滤</h3><div class="route-note">加载中…</div></section>`;
+      return `<div id="semantic-filter-section"><h4 style="margin:0 0 12px;font-size:15px;font-weight:700">本地智能语义过滤</h4><div class="route-note">加载中…</div></div>`;
     }
     const cfg = info.config;
     const ms = info.model_stats || {};
@@ -1216,9 +1237,9 @@
     const tsText = (ts) => {
       try { return new Date(Number(ts)).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' }); } catch { return ''; }
     };
-    return `<section class="route-card wide" id="semantic-filter-section">
+    return `<div id="semantic-filter-section">
       <div class="route-card-head">
-        <h3>本地智能语义过滤</h3>
+        <h4 style="margin:0;font-size:15px;font-weight:700">本地智能语义过滤</h4>
         <span class="badge ${cfg.enabled ? 'ok' : 'off'}">${cfg.enabled ? '已启用' : '已停用'}</span>
       </div>
       <form class="route-form" data-form="semantic-config">
@@ -1246,7 +1267,7 @@
           <div class="rule-target" title="${esc((r.reasons || []).join('；'))}">${esc((r.reasons || []).join('；') || '无命中词库特征')}</div>
         </div>`).join('') : '<div class="empty-state">暂无语义判定记录（新来信到达后自动记录）</div>'}</div>
       </div>
-    </section>`;
+    </div>`;
   }
 
   async function retrainSemanticModel() {
