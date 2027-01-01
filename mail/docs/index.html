@@ -148,6 +148,25 @@
     <p><code>field</code> 可选 <code>from</code>、<code>from_name</code>、<code>domain</code>、<code>to</code>、<code>subject</code>、<code>body</code>、<code>has_attachment</code>；<code>op</code> 可选 <code>contains</code>、<code>equals</code>、<code>not_contains</code>、<code>domain_is</code>（仅发件域）；<code>action</code> 可选 <code>junk</code>（进垃圾邮件箱）、<code>discard</code>（静默丢弃）、<code>reject</code>（退信拒收）、<code>inbox</code>（白名单保留）。子账户只能管理自身邮箱的规则。</p>
   </section>
 
+  <section class="card" id="smtp">
+    <h2>SMTP 发件配置 API（仅管理员）</h2>
+    <p class="notice">保存后立即对 REST 发件和 MCP 发件生效，无需重新部署 Worker。仅管理员可用（子账户返回 403）。密码永不在响应中回显。</p>
+    <div class="table-wrap"><table><thead><tr><th>方法与路径</th><th>用途</th></tr></thead><tbody>
+      <tr><td><code>GET /api/smtp</code></td><td>查看当前 SMTP 配置（host、port、username、default_from、default_name）及密码来源状态</td></tr>
+      <tr><td><code>PUT /api/smtp</code></td><td>部分字段更新 SMTP 配置；<code>password</code> 留空不修改，填入则 AES-GCM 加密存 D1；<code>use_worker_password: true</code> 恢复默认 Secret 密码</td></tr>
+      <tr><td><code>DELETE /api/smtp</code></td><td>清除全部 D1 覆盖，恢复 Worker 环境变量默认配置</td></tr>
+    </tbody></table></div>
+    <pre><code>{
+  "host": "smtp-relay.brevo.com",
+  "port": 587,
+  "username": "smtp-user@example.com",
+  "default_from": "no-reply@akaros.si",
+  "default_name": "Rossi Mail",
+  "password": "可选新密码（留空不改）"
+}</code></pre>
+    <p>端口仅支持 <code>465</code>（隐式 SSL/TLS）或 <code>587</code>/<code>2525</code>（强制 STARTTLS）。默认发件地址须为 <code>@akaros.si</code> 地址。</p>
+  </section>
+
   <section class="card" id="mcp">
     <h2>MCP</h2>
     <p><span class="endpoint"><span class="method">POST</span> /mcp</span>使用同一个 Bearer API Key，采用无状态 Streamable HTTP。</p>

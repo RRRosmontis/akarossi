@@ -148,6 +148,8 @@
     routingError: '',
     filterRules: [],
     filterRulesError: '',
+    smtp: null,
+    smtpError: '',
     filterDraft: null,
     filterPreview: null,
     composeFiles: [],
@@ -996,6 +998,61 @@
     return `<datalist id="verified-destinations">${emails.map((email) => `<option value="${esc(email)}"></option>`).join('')}</datalist>`;
   }
 
+  function renderSmtpCard() {
+    const smtp = state.smtp;
+    if (state.smtpError && !smtp) {
+      return `<section class="route-card wide" id="smtp-config-section">
+        <div class="route-card-head"><h3>SMTP 发件配置</h3></div>
+        <div class="route-help error">SMTP 配置加载失败：${esc(state.smtpError)}</div>
+        <button type="button" class="button subtle" data-action="retry-routing">重新加载</button>
+      </section>`;
+    }
+    if (!smtp) {
+      return `<section class="route-card wide" id="smtp-config-section"><div class="route-card-head"><h3>SMTP 发件配置</h3></div><div class="loading-state">加载中…</div></section>`;
+    }
+    const sourceBadge = smtp.customized ? '<span class="badge ok">自定义配置（D1）</span>' : '<span class="badge">Worker 默认配置</span>';
+    let pwStatus = '';
+    if (smtp.password_source === 'worker_secret') {
+      pwStatus = '<span class="badge ok">密码已配置</span> 来源：Worker Secret（BREVO_SMTP_KEY，不回显明文）';
+    } else if (smtp.password_source === 'd1_encrypted') {
+      pwStatus = '<span class="badge ok">密码已配置</span> 来源：自定义密码（AES-GCM 加密存于 D1） <button type="button" class="text-button" data-action="smtp-use-worker-pw">改用 Worker 默认密码</button>';
+    } else if (smtp.password_source === 'decrypt_error') {
+      pwStatus = `<span style="color:var(--red)">${esc(smtp.password_error || '密码无法解密，请重新输入并保存')}</span>`;
+    } else {
+      pwStatus = '<span style="color:var(--red)">尚未配置 SMTP 密码，发件会失败，请在下方输入密码并保存</span>';
+    }
+    const portOptions = [[465, '465（SSL/TLS 直连）'], [587, '587（STARTTLS，推荐）'], [2525, '2525（STARTTLS，备用端口）']].map(([p, label]) => `<option value="${p}" ${Number(smtp.port) === p ? 'selected' : ''}>${label}</option>`).join('');
+    return `<section class="route-card wide" id="smtp-config-section">
+      <div class="route-card-head"><h3>SMTP 发件配置</h3>${sourceBadge}</div>
+      <div class="route-help" style="margin-bottom:12px">密码状态：${pwStatus}</div>
+      <form class="route-form" data-form="smtp-config" autocomplete="off">
+        <div class="filter-editor-grid">
+          <label class="route-field">SMTP 服务器地址<input name="host" class="route-control" value="${esc(smtp.host)}" placeholder="smtp-relay.brevo.com" required spellcheck="false"></label>
+          <label class="route-field">端口（加密方式）<select name="port" class="route-control">${portOptions}</select></label>
+          <label class="route-field">SMTP 用户名<input name="username" class="route-control" value="${esc(smtp.username)}" autocomplete="off" required spellcheck="false"></label>
+          <label class="route-field">默认发件人名称<input name="default_name" class="route-control" value="${esc(smtp.default_name)}" maxlength="80" placeholder="Royirin Rosmontis"></label>
+          <label class="route-field">默认发件地址<input name="default_from" type="email" class="route-control" value="${esc(smtp.default_from)}" placeholder="no-reply@akaros.si" required></label>
+          <label class="route-field">SMTP 密码 / API Key
+            <div class="pw-input-wrap">
+              <input name="password" type="password" value="" class="route-control" autocomplete="new-password" placeholder="${smtp.has_password ? '已配置（留空不修改）' : '请输入 SMTP 密码'}">
+              <button type="button" class="button subtle pw-show-btn" data-action="smtp-show-pw">显示</button>
+            </div>
+          </label>
+        </div>
+        <div class="filter-form-actions">
+          <button class="button primary" type="submit">保存 SMTP 配置</button>
+          ${smtp.customized ? '<button class="button subtle" type="button" data-action="smtp-reset">重置为默认配置</button>' : ''}
+        </div>
+      </form>
+      <div class="route-help" style="margin-top:12px;margin-bottom:0">
+        · 安全限制：仅支持加密端口 <strong>465</strong>（隐式 SSL/TLS）或 <strong>587 / 2525</strong>（强制 STARTTLS 升级加密后才发送账号密码）。<br>
+        · <strong>密码不回显</strong>：密码框始终留空；留空保存会保留当前密码，填入新密码才会替换。新密码在服务端用 AES-GCM（密钥由 Worker Secret 派生）加密后写入数据库，不存明文。<br>
+        · 默认发件地址须为 <strong>@akaros.si</strong> 地址，用于管理员网页发件及 MCP 发件未指定 <code>from</code> 时的默认值；子账户发件仍强制使用其自身地址。<br>
+        · 保存后立即对网页发件和 MCP 发件生效，无需重新部署 Worker。仅管理员可查看和修改此配置。
+      </div>
+    </section>`;
+  }
+
   function renderRouting() {
     const scrollTop = dom.routingPanel.scrollTop;
     if (state.loadingRouting && !state.routing) {
@@ -1091,7 +1148,7 @@
           <p class="route-note">添加新目标地址时 Cloudflare 会向该邮箱发送验证邮件，验证通过后才能作为外部转发目标。</p>
         </section>` : ''}
 
-        <section class="route-card wide" id="filter-rules-section">
+        ${canManageCatchAll ? renderSmtpCard() : ''}<section class="route-card wide" id="filter-rules-section">
           <div class="route-card-head">
             <h3>过滤与丢弃规则</h3>
             <div class="filter-rule-btns"><span class="count">${state.filterRules.length}</span><button type="button" class="button subtle" data-action="filter-new">+ 新建空白规则</button></div>
@@ -1110,6 +1167,7 @@
           ${renderFilterEditor()}
         </section>
       </div>`;
+    dom.routingContent.querySelectorAll('form[data-form="smtp-config"] input[name="password"]').forEach((el) => { el.value = ''; });
     dom.routingPanel.scrollTop = scrollTop;
   }
 
@@ -1120,9 +1178,11 @@
     state.filterRulesError = '';
     renderRouting();
     try {
-      const [routingRes, filterRes] = await Promise.allSettled([
+      const includeSmtp = isAdminUser();
+      const [routingRes, filterRes, smtpRes] = await Promise.allSettled([
         request('/api/routing'),
-        request('/api/filter-rules')
+        request('/api/filter-rules'),
+        includeSmtp ? request('/api/smtp') : Promise.resolve(null)
       ]);
       if (ticket !== state.routingRequest) return;
       if (routingRes.status === 'fulfilled') {
@@ -1135,6 +1195,24 @@
         state.filterRules = filterRes.value && Array.isArray(filterRes.value.rules) ? filterRes.value.rules : [];
       } else {
         state.filterRulesError = filterRes.reason?.message || '加载失败';
+      }
+      if (smtpRes.status === 'fulfilled' && smtpRes.value) {
+        state.smtp = smtpRes.value.smtp || null;
+        state.smtpError = '';
+      } else if (includeSmtp) {
+        state.smtpError = smtpRes.reason?.message || '加载失败';
+      } else if (state.routing && state.routing.access && state.routing.access.role === 'admin') {
+        try {
+          const smtpData = await request('/api/smtp');
+          if (ticket !== state.routingRequest) return;
+          state.smtp = smtpData && smtpData.smtp ? smtpData.smtp : null;
+          state.smtpError = '';
+        } catch (error) {
+          state.smtpError = error.message || '加载失败';
+        }
+      } else {
+        state.smtp = null;
+        state.smtpError = '';
       }
     } finally {
       if (ticket === state.routingRequest) {
@@ -1179,6 +1257,20 @@
         const adminEnabled = values.get('admin_enabled') === 'on';
         await request('/api/routing/catch-all', { method: 'PUT', body: { admin_enabled: adminEnabled } });
         toast(adminEnabled ? '已启用管理员邮箱投递' : '已停用管理员邮箱投递（新邮件仅留网页邮箱）');
+      } else if (kind === 'smtp-config') {
+        const body = {
+          host: String(values.get('host') || '').trim(),
+          port: Number(values.get('port')),
+          username: String(values.get('username') || '').trim(),
+          default_from: String(values.get('default_from') || '').trim(),
+          default_name: String(values.get('default_name') || '').trim()
+        };
+        const pw = values.get('password');
+        if (pw !== null && String(pw) !== '') body.password = String(pw);
+        await request('/api/smtp', { method: 'PUT', body });
+        const pwInput = form.querySelector('input[name="password"]');
+        if (pwInput) pwInput.value = '';
+        toast('SMTP 配置已保存');
       } else if (kind === 'add-destination') {
         await request('/api/routing/destinations', {
           method: 'POST',
@@ -1334,6 +1426,32 @@
       await loadRouting();
     } catch (error) {
       showError(error, '删除失败');
+      button.disabled = false;
+    }
+  }
+
+  async function smtpReset(button) {
+    if (!window.confirm('确定重置为 Worker 默认 SMTP 配置吗？自定义密码也会一并清除。')) return;
+    button.disabled = true;
+    try {
+      await request('/api/smtp', { method: 'DELETE' });
+      toast('已恢复为默认 SMTP 配置');
+      await loadRouting();
+    } catch (error) {
+      showError(error, '重置失败');
+      button.disabled = false;
+    }
+  }
+
+  async function smtpUseWorkerPassword(button) {
+    if (!window.confirm('恢复使用 Worker Secret 中的密码吗？将清除在网页保存的自定义密码，其他 SMTP 设置保留。')) return;
+    button.disabled = true;
+    try {
+      await request('/api/smtp', { method: 'PUT', body: { use_worker_password: true } });
+      toast('已恢复使用 Worker 默认密码');
+      await loadRouting();
+    } catch (error) {
+      showError(error, '操作失败');
       button.disabled = false;
     }
   }
@@ -1586,6 +1704,18 @@
       case 'filter-edit': syncFilterDraftFromDom(); editFilterRule(button.dataset.filterId); break;
       case 'filter-delete': deleteFilterRule(button); break;
       case 'filter-preview': runFilterPreview(button); break;
+      case 'smtp-reset': smtpReset(button); break;
+      case 'smtp-use-worker-pw': smtpUseWorkerPassword(button); break;
+      case 'smtp-show-pw': {
+        const form = button.closest('form');
+        const input = form && form.querySelector('input[name="password"]');
+        if (input) {
+          const toText = input.type === 'password';
+          input.type = toText ? 'text' : 'password';
+          button.textContent = toText ? '隐藏' : '显示';
+        }
+        break;
+      }
       case 'download': downloadAttachment(button.dataset.attachmentId, button); break;
       case 'retry-list': loadMessages(); break;
       case 'retry-routing': loadRouting(); break;

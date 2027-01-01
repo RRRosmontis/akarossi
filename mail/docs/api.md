@@ -242,6 +242,33 @@ Cloudflare 会向目标邮箱发送验证邮件。Webmail 提供已验证地址�
 | `PUT /api/filter-rules/reorder` | 按优先级调整顺序，body 为 `{"ids": ["id1", "id2"]}` |
 | `POST /api/filter-rules/preview` | 只读预览测试：提交 `match`、`conditions` 和可选 `mailbox`，返回最近最多 200 封来信的匹配数与前 10 封摘要（基于发件人、主题与 300 字摘要，不修改任何数据） |
 
+## SMTP 发件配置 API（仅管理员）
+
+SMTP 配置由 D1 `settings` 中的覆盖项与 Worker 环境变量默认值合并而成。保存后立即对 REST `/api/send` 和 MCP `send_email` 生效，无需重新部署 Worker。**所有 `/api/smtp` 接口仅限 `role=admin` 调用**（子账户返回 `403`，未认证返回 `401`）。
+
+| 方法与路径 | 用途 |
+|---|---|
+| `GET /api/smtp` | 返回当前生效的非敏感 SMTP 配置及密码状态（不返回密码原文） |
+| `PUT /api/smtp` | 部分字段更新 SMTP 配置；新密码加密后写入 D1 |
+| `DELETE /api/smtp` | 清除 D1 覆盖（含自定义密码），恢复 Worker 环境变量默认配置 |
+
+`GET /api/smtp` 返回的 `smtp` 字段：
+
+- `host`、`port`、`username`、`default_from`、`default_name`：当前生效值。
+- `has_password`：是否有可用密码。
+- `password_source`：`worker_secret`（使用 `BREVO_SMTP_KEY`）、`d1_encrypted`（使用网页保存的自定义加密密码）、`none`（无密码）、`decrypt_error`（密文解密失败需重输）。
+- `customized`：是否存在 D1 覆盖；`password_error`：异常说明；`updated_at`：更新时间。
+
+`PUT /api/smtp` 请求字段（全部可选，部分更新）：
+
+- `host`：SMTP 主机域名或 IP（不带 `https://` 前缀或端口）。
+- `port`：仅支持 `465`（隐式 SSL/TLS）或 `587`、`2525`（强制 STARTTLS）。
+- `username`：SMTP 用户名。
+- `default_from`：默认发件地址，必须是 `@akaros.si` 地址（子账户发件仍强制用自身地址）。
+- `default_name`：默认发件人名称（≤80 字符）。
+- `password`：新的 SMTP 密码（1–512 字符，不能含换行）。**留空或不传表示不修改密码**。服务端用 `MAIL_API_KEY` 派生的 AES-GCM 密钥加密后存入 D1，接口不会回显明文。
+- `use_worker_password: true`：清除自定义密码、恢复使用 Worker Secret `BREVO_SMTP_KEY`（保留其他非密码设置）。
+
 示例（拦截某个发件域名及其子域到垃圾邮件箱）：
 
 ```json
