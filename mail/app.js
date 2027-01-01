@@ -1168,6 +1168,7 @@
           `);
     }
 
+    const enabledFilterRulesCount = state.filterRules.filter((r) => r.enabled).length;
     const filterRulesBody = `
           <div class="route-help">
             <strong>匹配方式：</strong>按 <strong>#1 → 最后</strong> 的顺序逐条匹配，<strong>命中第一条规则后停止</strong>执行后续规则；未命中任何规则的正常邮件默认进入收件箱。<br>
@@ -1177,9 +1178,15 @@
             · <strong>保留收件箱</strong>：白名单，命中后强制保留进收件箱并跳过后续过滤规则。
           </div>
           ${state.filterRulesError ? `<div class="route-help error">规则加载失败：${esc(state.filterRulesError)}<br><button class="text-button" type="button" data-action="retry-routing">重试</button></div>` : ''}
-          <div class="filter-rule-list">${state.filterRules.length
-            ? state.filterRules.map((rule, idx) => renderFilterRuleCard(rule, idx, state.filterRules.length)).join('')
-            : '<div class="empty-state">暂无过滤规则，所有来信默认进入收件箱。可在下方添加自定义规则。</div>'}</div>
+          <details class="rules-list-collapse" ${state.rulesListOpen ? 'open' : ''}>
+            <summary class="rules-list-summary">
+              <span class="rules-list-summary-title"><span class="rules-list-caret" aria-hidden="true"></span>规则列表（共 ${state.filterRules.length} 条${state.filterRules.length ? ` · 启用 ${enabledFilterRulesCount} 条` : ''}）</span>
+              <span class="rules-list-summary-action"><span class="rl-open-text">点击展开</span><span class="rl-close-text">点击收起</span></span>
+            </summary>
+            <div class="filter-rule-list">${state.filterRules.length
+              ? state.filterRules.map((rule, idx) => renderFilterRuleCard(rule, idx, state.filterRules.length)).join('')
+              : '<div class="empty-state">暂无过滤规则，所有来信默认进入收件箱。可在下方添加自定义规则。</div>'}</div>
+          </details>
           ${renderFilterEditor()}
     `;
     const filterRulesSectionAdmin = `
@@ -1218,6 +1225,8 @@
 
         ${renderAddressStatsCard()}
       </div>`;
+    const rulesListDetails = dom.routingContent.querySelector('details.rules-list-collapse');
+    if (rulesListDetails) rulesListDetails.addEventListener('toggle', () => { state.rulesListOpen = rulesListDetails.open; });
     dom.routingContent.querySelectorAll('form[data-form="smtp-config"] input[name="password"]').forEach((el) => { el.value = ''; });
     dom.routingPanel.scrollTop = scrollTop;
   }
@@ -1844,6 +1853,7 @@
         updateFunctionLabel();
         break;
       case 'routing':
+        state.rulesListOpen = false;
         clearDetail();
         setView('routing');
         loadRouting();
