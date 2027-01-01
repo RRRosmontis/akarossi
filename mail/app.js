@@ -1006,13 +1006,13 @@
     const smtp = state.smtp;
     if (state.smtpError && !smtp) {
       return `<section class="route-card wide" id="smtp-config-section">
-        <div class="route-card-head"><h3>SMTP 发件配置</h3></div>
+        <div class="route-card-head"><h3>SMTP 和 IMAP 配置</h3></div>
         <div class="route-help error">SMTP 配置加载失败：${esc(state.smtpError)}</div>
         <button type="button" class="button subtle" data-action="retry-routing">重新加载</button>
       </section>`;
     }
     if (!smtp) {
-      return `<section class="route-card wide" id="smtp-config-section"><div class="route-card-head"><h3>SMTP 发件配置</h3></div><div class="loading-state">加载中…</div></section>`;
+      return `<section class="route-card wide" id="smtp-config-section"><div class="route-card-head"><h3>SMTP 和 IMAP 配置</h3></div><div class="loading-state">加载中…</div></section>`;
     }
     const sourceBadge = smtp.customized ? '<span class="badge ok">自定义配置（D1）</span>' : '<span class="badge">Worker 默认配置</span>';
     let pwStatus = '';
@@ -1027,7 +1027,7 @@
     }
     const portOptions = [[465, '465（SSL/TLS 直连）'], [587, '587（STARTTLS，推荐）'], [2525, '2525（STARTTLS，备用端口）']].map(([p, label]) => `<option value="${p}" ${Number(smtp.port) === p ? 'selected' : ''}>${label}</option>`).join('');
     return `<section class="route-card wide" id="smtp-config-section">
-      <div class="route-card-head"><h3>SMTP 发件配置</h3>${sourceBadge}</div>
+      <div class="route-card-head"><h3>SMTP 和 IMAP 配置</h3>${sourceBadge}</div>
       <div class="route-help" style="margin-bottom:12px">密码状态：${pwStatus}</div>
       <form class="route-form" data-form="smtp-config" autocomplete="off">
         <div class="filter-editor-grid">
@@ -1052,7 +1052,28 @@
         · 安全限制：仅支持加密端口 <strong>465</strong>（隐式 SSL/TLS）或 <strong>587 / 2525</strong>（强制 STARTTLS 升级加密后才发送账号密码）。<br>
         · 默认发件地址须为 <strong>@akaros.si</strong> 地址，用于管理员网页发件及 MCP 发件未指定 <code>from</code> 时的默认值；子账户发件仍强制使用其自身地址。
       </div>
+      ${renderImapSubsection()}
     </section>`;
+  }
+
+  function renderImapSubsection() {
+    const cfg = state.imapConfig || { hook_enabled: true, server: 'imap.mail.akaros.si', imap_port: 993, webhook_url: 'https://imap.mail.akaros.si/hooks/rossi-mail' };
+    const err = state.imapError ? `<div class="route-help error" style="margin-top:10px">IMAP 配置加载失败：${esc(state.imapError)}</div>` : '';
+    return `
+      <div style="border-top:1px solid var(--line);margin:18px 0 16px"></div>
+      <div id="imap-settings-section">
+        <div class="route-card-head" style="margin-bottom:12px">
+          <h4 style="margin:0;font-size:15px;font-weight:700">外部 IMAP</h4>
+          <span class="badge ${cfg.hook_enabled ? 'ok' : 'off'}">${cfg.hook_enabled ? '主动 HOOK 已启用' : '仅轮询模式'}</span>
+        </div>
+        <form class="route-form" data-form="imap-config">
+          <label class="route-check"><input name="hook_enabled" type="checkbox" ${cfg.hook_enabled ? 'checked' : ''}>启用外部 IMAP HOOK</label>
+          <label class="route-field">外部 IMAP 服务器地址<input name="server" class="route-control" value="${esc(cfg.server)}" placeholder="imap.mail.akaros.si" required spellcheck="false"></label>
+          <div class="filter-form-actions"><button type="submit" class="button primary">保存 IMAP 设置</button></div>
+        </form>
+        ${err}
+        <div class="route-note" style="margin-top:10px">IMAP 端口 ${Number(cfg.imap_port) || 993}（SSL/TLS）· 关闭「启用外部 IMAP HOOK」后不发送实时通知，仅允许外部 IMAP 轮询（约 15 秒）。</div>
+      </div>`;
   }
 
   function renderAddressStatsCard() {
@@ -1313,12 +1334,13 @@
     renderRouting();
     try {
       const includeSmtp = isAdminUser();
-      const [routingRes, filterRes, smtpRes, statsRes, semRes] = await Promise.allSettled([
+      const [routingRes, filterRes, smtpRes, statsRes, semRes, imapRes] = await Promise.allSettled([
         request('/api/routing'),
         request('/api/filter-rules'),
         includeSmtp ? request('/api/smtp') : Promise.resolve(null),
         request('/api/address-stats'),
-        includeSmtp ? request('/api/filter-semantic/config') : Promise.resolve(null)
+        includeSmtp ? request('/api/filter-semantic/config') : Promise.resolve(null),
+        includeSmtp ? request('/api/imap') : Promise.resolve(null)
       ]);
       if (ticket !== state.routingRequest) return;
       if (routingRes.status === 'fulfilled') {
@@ -1361,6 +1383,12 @@
         state.semanticError = '';
       } else if (includeSmtp) {
         state.semanticError = semRes.reason?.message || '加载失败';
+      }
+      if (imapRes && imapRes.status === 'fulfilled' && imapRes.value) {
+        state.imapConfig = imapRes.value.imap || null;
+        state.imapError = '';
+      } else if (imapRes && includeSmtp) {
+        state.imapError = imapRes.reason?.message || '加载失败';
       }
     } finally {
       if (ticket === state.routingRequest) {
@@ -1421,6 +1449,15 @@
         const pwInput = form.querySelector('input[name="password"]');
         if (pwInput) { pwInput.value = ''; pwInput.type = 'password'; delete pwInput.dataset.revealed; }
         toast('SMTP 配置已保存');
+      } else if (kind === 'imap-config') {
+        await request('/api/imap', {
+          method: 'PUT',
+          body: {
+            hook_enabled: values.get('hook_enabled') === 'on',
+            server: String(values.get('server') || '').trim()
+          }
+        });
+        toast('IMAP 设置已保存');
       } else if (kind === 'semantic-config') {
         const wlRaw = String(values.get('whitelist_domains') || '');
         const whitelist = wlRaw.split(/[,，\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
