@@ -1028,6 +1028,7 @@
     const portOptions = [[465, '465（SSL/TLS 直连）'], [587, '587（STARTTLS，推荐）'], [2525, '2525（STARTTLS，备用端口）']].map(([p, label]) => `<option value="${p}" ${Number(smtp.port) === p ? 'selected' : ''}>${label}</option>`).join('');
     return `<section class="route-card wide" id="smtp-config-section">
       <div class="route-card-head"><h3>SMTP 和 IMAP 配置</h3>${sourceBadge}</div>
+      <div class="route-card-head" style="margin-bottom:10px"><h4 style="margin:0;font-size:15px;font-weight:700">SMTP 配置</h4></div>
       <div class="route-help" style="margin-bottom:12px">密码状态：${pwStatus}</div>
       <form class="route-form" data-form="smtp-config" autocomplete="off">
         <div class="filter-editor-grid">
@@ -1053,7 +1054,28 @@
         · 默认发件地址须为 <strong>@akaros.si</strong> 地址，用于管理员网页发件及 MCP 发件未指定 <code>from</code> 时的默认值；子账户发件仍强制使用其自身地址。
       </div>
       ${renderImapSubsection()}
+      ${renderCorsSubsection()}
     </section>`;
+  }
+
+  function renderCorsSubsection() {
+    const cfg = state.corsConfig || { extra_origins: [] };
+    const list = Array.isArray(cfg.extra_origins) ? cfg.extra_origins : [];
+    const err = state.corsError ? `<div class="route-help error" style="margin-top:10px">CORS 来源加载失败：${esc(state.corsError)}</div>` : '';
+    return `
+      <div style="border-top:1px solid var(--line);margin:18px 0 16px"></div>
+      <div id="cors-settings-section">
+        <div class="route-card-head" style="margin-bottom:12px">
+          <h4 style="margin:0;font-size:15px;font-weight:700">CORS 来源许可</h4>
+          <span class="badge ${list.length ? 'ok' : 'off'}">${list.length ? `额外 ${list.length} 个来源` : '仅默认来源'}</span>
+        </div>
+        <form class="route-form" data-form="cors-config">
+          <label class="route-field">额外允许的跨域来源（每行一个 https:// 来源，或逗号分隔）<textarea name="extra_origins" class="route-control" rows="3" placeholder="https://example.com&#10;https://mail.example.org" spellcheck="false" style="resize:vertical">${esc(list.join('\n'))}</textarea></label>
+          <div class="filter-form-actions"><button type="submit" class="button primary">保存 CORS 来源许可</button></div>
+        </form>
+        ${err}
+        <div class="route-note" style="margin-top:10px">默认始终允许 https://akaros.si 和本机 localhost / 127.0.0.1 来源；公网来源须为 https:// 且不支持 * 通配。保存后立即对新的跨域请求生效。</div>
+      </div>`;
   }
 
   function renderImapSubsection() {
@@ -1334,13 +1356,14 @@
     renderRouting();
     try {
       const includeSmtp = isAdminUser();
-      const [routingRes, filterRes, smtpRes, statsRes, semRes, imapRes] = await Promise.allSettled([
+      const [routingRes, filterRes, smtpRes, statsRes, semRes, imapRes, corsRes] = await Promise.allSettled([
         request('/api/routing'),
         request('/api/filter-rules'),
         includeSmtp ? request('/api/smtp') : Promise.resolve(null),
         request('/api/address-stats'),
         includeSmtp ? request('/api/filter-semantic/config') : Promise.resolve(null),
-        includeSmtp ? request('/api/imap') : Promise.resolve(null)
+        includeSmtp ? request('/api/imap') : Promise.resolve(null),
+        includeSmtp ? request('/api/cors') : Promise.resolve(null)
       ]);
       if (ticket !== state.routingRequest) return;
       if (routingRes.status === 'fulfilled') {
@@ -1389,6 +1412,12 @@
         state.imapError = '';
       } else if (imapRes && includeSmtp) {
         state.imapError = imapRes.reason?.message || '加载失败';
+      }
+      if (corsRes && corsRes.status === 'fulfilled' && corsRes.value) {
+        state.corsConfig = corsRes.value.cors || null;
+        state.corsError = '';
+      } else if (corsRes && includeSmtp) {
+        state.corsError = corsRes.reason?.message || '加载失败';
       }
     } finally {
       if (ticket === state.routingRequest) {
@@ -1458,6 +1487,13 @@
           }
         });
         toast('IMAP 设置已保存');
+      } else if (kind === 'cors-config') {
+        const rawOrigins = String(values.get('extra_origins') || '').split(/[\s,，]+/).map((x) => x.trim()).filter(Boolean);
+        await request('/api/cors', {
+          method: 'PUT',
+          body: { extra_origins: rawOrigins }
+        });
+        toast('CORS 来源许可已保存');
       } else if (kind === 'semantic-config') {
         const wlRaw = String(values.get('whitelist_domains') || '');
         const whitelist = wlRaw.split(/[,，\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
