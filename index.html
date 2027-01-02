@@ -2,6 +2,62 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
+    <script>
+        (function () {
+            function stripHashAndTop() {
+                try {
+                    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+                    window.history.replaceState(null, document.title, window.location.pathname + window.location.search);
+                } catch (e) {}
+                var rootStyle = document.documentElement.style;
+                var prevBehavior = rootStyle.scrollBehavior;
+                rootStyle.scrollBehavior = 'auto';
+                try { window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); } catch (e) {
+                    try { window.scrollTo(0, 0); } catch (e2) {}
+                }
+                rootStyle.scrollBehavior = prevBehavior;
+            }
+            document.addEventListener('click', function (e) {
+                var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+                if (!a) return;
+                var href = a.getAttribute('href') || '';
+                if ((href === '#About' || href === '/#About' || href === '/index.html#About') && (window.location.pathname === '/' || window.location.pathname === '/index.html')) {
+                    e.preventDefault();
+                    stripHashAndTop();
+                }
+            }, true);
+            window.addEventListener('hashchange', function () {
+                if (window.location.hash !== '#About') return;
+                stripHashAndTop();
+                var rootStyle = document.documentElement.style;
+                var prevBehavior = rootStyle.scrollBehavior;
+                rootStyle.scrollBehavior = 'auto';
+                var steps = 0;
+                var timer = setInterval(function () {
+                    try { window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); }
+                    steps++;
+                    if (steps >= 12) { clearInterval(timer); rootStyle.scrollBehavior = prevBehavior; }
+                }, 50);
+            });
+            var hash = window.location.hash;
+            if (hash === '#About') {
+                stripHashAndTop();
+                try { if (typeof window.stop === 'function') window.stop(); } catch (e) {}
+                window.location.replace(window.location.pathname + window.location.search);
+                return;
+            }
+            var target = '';
+            if (hash === '#Articles') {
+                target = '/articles/index.html';
+            } else if (hash === '#Programs') {
+                target = 'https://rosmanka.rrrosmontis.icu/index.html#services';
+            }
+            if (!target) return;
+            stripHashAndTop();
+            try { if (typeof window.stop === 'function') window.stop(); } catch (e) {}
+            window.location.replace(target);
+        })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
