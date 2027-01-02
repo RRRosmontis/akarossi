@@ -103,7 +103,7 @@
 
         var jump = document.createElement('a');
         jump.className = 'jump-button';
-        jump.href = '/articles/index.html?id=' + id;
+        jump.href = '/articles/' + encodeURIComponent(id);
         jump.target = '_blank';
         jump.textContent = '➙';
 

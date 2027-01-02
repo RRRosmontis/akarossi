@@ -1,0 +1,2 @@
+# Rewrite article short URLs to the existing articles/index.html viewer (HTTP 200, browser URL unchanged)
+/articles/:id /articles/index.html?id=:id 200

@@ -192,9 +192,31 @@
 
 (function() {
     var params = new URLSearchParams(window.location.search);
-    var id = params.get('id');
+    var pathMatch = window.location.pathname.match(/^\/articles\/([^/?#]+)\/?$/);
+    var pathId = '';
+    if (pathMatch) {
+        try {
+            var seg = decodeURIComponent(pathMatch[1]);
+            if (/^[A-Za-z0-9_-]{1,64}$/.test(seg) && ['index.html', 'css', 'js', 'excluded.json', 'regen-sitemap-stubs.sh'].indexOf(seg) === -1) {
+                pathId = seg;
+            }
+        } catch (e) { pathId = ''; }
+    }
+    var id = pathId || params.get('id');
     var container = document.getElementById('article-content');
     if (!container) return;
+
+    // URL 覆写友好：拿到 id 后把浏览器地址栏规范为 /articles/<id>（不刷新页面，旧 ?id= 链接自动升级）
+    if (id && window.history && typeof window.history.replaceState === 'function') {
+        var cleanPath = '/articles/' + encodeURIComponent(id);
+        if (window.location.pathname !== cleanPath || params.get('id')) {
+            params.delete('id');
+            var restQs = params.toString();
+            try {
+                window.history.replaceState(null, document.title, cleanPath + (restQs ? '?' + restQs : '') + window.location.hash);
+            } catch (e) {}
+        }
+    }
 
     var loading = document.getElementById('article-loading');
     var error = document.getElementById('article-error');

@@ -52,7 +52,17 @@
 
     function init() {
         var params = new URLSearchParams(window.location.search);
-        if (params.get('id')) return; // 有 id：交给 main.js 加载文章
+        var pathMatch = window.location.pathname.match(/^\/articles\/([^/?#]+)\/?$/);
+        var hasPathId = false;
+        if (pathMatch) {
+            try {
+                var seg = decodeURIComponent(pathMatch[1]);
+                if (/^[A-Za-z0-9_-]{1,64}$/.test(seg) && ['index.html', 'css', 'js', 'excluded.json', 'regen-sitemap-stubs.sh'].indexOf(seg) === -1) {
+                    hasPathId = true;
+                }
+            } catch (e) { hasPathId = false; }
+        }
+        if (params.get('id') || hasPathId) return; // 有 id（路径覆写或查询参数）：交给 main.js 加载文章
 
         var list = document.getElementById('article-list');
         if (!list) return;
@@ -191,7 +201,7 @@
         var a = document.createElement('a');
         a.className = 'article-card';
         a.id = 'art-' + id;              // 锚点 id，供搜索结果平滑跳转
-        a.href = '?id=' + id;
+        a.href = '/articles/' + encodeURIComponent(id);
         a.setAttribute('data-id', id);
         // 入场动画：逐卡递增延迟；动画结束后移除动画以便 hover 位移生效
         a.style.animationDelay = (0.05 + (index || 0) * 0.09) + 's';
