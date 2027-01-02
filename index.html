@@ -4,11 +4,10 @@
     <meta charset="UTF-8">
     <script>
         (function () {
-            function stripHashAndTop() {
-                try {
-                    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-                    window.history.replaceState(null, document.title, window.location.pathname + window.location.search);
-                } catch (e) {}
+            function currentCleanUrl() {
+                return window.location.pathname + window.location.search;
+            }
+            function forceTop() {
                 var rootStyle = document.documentElement.style;
                 var prevBehavior = rootStyle.scrollBehavior;
                 rootStyle.scrollBehavior = 'auto';
@@ -17,45 +16,56 @@
                 }
                 rootStyle.scrollBehavior = prevBehavior;
             }
+            function clearHashAtTop() {
+                try {
+                    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+                    window.history.replaceState(null, document.title, currentCleanUrl());
+                } catch (e) {}
+                forceTop();
+            }
+            // 1) 主页上点击 #Articles / #Programs / #About 链接：阻止同页 hash 变化与原生滚动，直接跳转目标
             document.addEventListener('click', function (e) {
                 var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
                 if (!a) return;
+                var p = window.location.pathname;
+                if (p !== '/' && p !== '/index.html') return;
                 var href = a.getAttribute('href') || '';
-                if ((href === '#About' || href === '/#About' || href === '/index.html#About') && (window.location.pathname === '/' || window.location.pathname === '/index.html')) {
-                    e.preventDefault();
-                    stripHashAndTop();
+                href = href.replace(/^\/index\.html/i, '');
+                if (href.charAt(0) === '/') href = href.slice(1);
+                if (href !== '#Articles' && href !== '#Programs' && href !== '#About') return;
+                e.preventDefault();
+                if (href === '#About') {
+                    clearHashAtTop();
+                } else {
+                    try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e2) {}
+                    window.location.assign(href === '#Articles' ? '/articles/index.html' : 'https://rosmanka.rrrosmontis.icu/index.html#services');
                 }
             }, true);
+            // 2) 非点击方式引起 hash 变化的兜底（防止原生锚点滚动）
             window.addEventListener('hashchange', function () {
-                if (window.location.hash !== '#About') return;
-                stripHashAndTop();
+                var h = window.location.hash;
+                if (h !== '#About' && h !== '#Articles' && h !== '#Programs') return;
+                clearHashAtTop();
                 var rootStyle = document.documentElement.style;
                 var prevBehavior = rootStyle.scrollBehavior;
                 rootStyle.scrollBehavior = 'auto';
-                var steps = 0;
-                var timer = setInterval(function () {
+                var n = 0;
+                var t = setInterval(function () {
                     try { window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); }
-                    steps++;
-                    if (steps >= 12) { clearInterval(timer); rootStyle.scrollBehavior = prevBehavior; }
+                    if (++n >= 12) { clearInterval(t); rootStyle.scrollBehavior = prevBehavior; }
                 }, 50);
+                if (h !== '#About') {
+                    window.location.replace(h === '#Articles' ? '/articles/index.html' : 'https://rosmanka.rrrosmontis.icu/index.html#services');
+                }
             });
-            var hash = window.location.hash;
-            if (hash === '#About') {
-                stripHashAndTop();
+            // 3) 从其他页面/书签带 hash 进入主页时尽早跳转（早于 CSS/JS/背景图加载）
+            var initHash = window.location.hash;
+            if (initHash === '#Articles' || initHash === '#Programs' || initHash === '#About') {
+                var dest = initHash === '#Articles' ? '/articles/index.html' : (initHash === '#Programs' ? 'https://rosmanka.rrrosmontis.icu/index.html#services' : currentCleanUrl());
+                try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) {}
                 try { if (typeof window.stop === 'function') window.stop(); } catch (e) {}
-                window.location.replace(window.location.pathname + window.location.search);
-                return;
+                window.location.replace(dest);
             }
-            var target = '';
-            if (hash === '#Articles') {
-                target = '/articles/index.html';
-            } else if (hash === '#Programs') {
-                target = 'https://rosmanka.rrrosmontis.icu/index.html#services';
-            }
-            if (!target) return;
-            stripHashAndTop();
-            try { if (typeof window.stop === 'function') window.stop(); } catch (e) {}
-            window.location.replace(target);
         })();
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
