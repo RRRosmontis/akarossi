@@ -321,6 +321,9 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .count { color: var(--muted); font: 600 11px/1.4 var(--font-ui); font-variant-numeric: tabular-nums; }
 .mobile-folder-nav { display: none; }
 .message-list { overflow-y: auto; overscroll-behavior: contain; flex: 1; padding: 0 10px 16px; }
+.load-more-bar { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 10px 14px; border-top: 1px solid var(--line); margin-top: 4px; }
+.load-more-btn { min-width: 200px; }
+.load-more-hint { font-size: 11px; color: var(--muted); }
 .message-item {
   position: relative;
   display: grid;

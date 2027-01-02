@@ -400,7 +400,16 @@
           </span>
         </span>
       </button>`;
-    }).join('');
+    }).join('') + renderLoadMoreFooter();
+  }
+
+  function renderLoadMoreFooter() {
+    if (!state.hasMore && !state.loadingMore) return '';
+    const totalHint = Number(state.totalMessages) > state.messages.length ? `<span class="load-more-hint">已显示 ${state.messages.length} / 共 ${state.totalMessages} 封</span>` : `<span class="load-more-hint">已显示 ${state.messages.length} 封</span>`;
+    return `<div class="load-more-bar">
+      <button type="button" class="button subtle load-more-btn" data-action="load-more" ${state.loadingMore ? 'disabled' : ''}>${state.loadingMore ? '加载中…' : '加载更多邮件'}</button>
+      ${totalHint}
+    </div>`;
   }
 
   async function loadIdentity() {
@@ -435,22 +444,83 @@
     const ticket = ++state.listRequest;
     state.loadingList = true;
     state.listError = '';
+    const keepScrollTop = dom.messageList.scrollTop;
+    const keepPages = silent ? Math.max(1, Math.min(20, Math.ceil((state.messages.length || 0) / 100))) : 1;
     if (!silent || !state.messages.length) renderList();
-    const params = new URLSearchParams({ folder: state.folder, limit: '100' });
-    if (state.query) params.set('q', state.query);
     try {
-      const data = await request(`/api/messages?${params.toString()}`);
-      if (ticket !== state.listRequest) return;
-      state.messages = data && Array.isArray(data.messages) ? data.messages : [];
+      const collected = [];
+      let cursor = null;
+      let lastData = null;
+      for (let p = 0; p < keepPages; p++) {
+        const params = new URLSearchParams({ folder: state.folder, limit: '100' });
+        if (state.query) params.set('q', state.query);
+        if (cursor) params.set('cursor', cursor);
+        const data = await request(`/api/messages?${params.toString()}`);
+        if (ticket !== state.listRequest) return;
+        lastData = data;
+        const pageItems = data && Array.isArray(data.messages) ? data.messages : [];
+        collected.push(...pageItems);
+        cursor = data && data.next_cursor ? data.next_cursor : null;
+        if (!cursor || pageItems.length === 0) break;
+      }
+      const seen = new Set();
+      state.messages = collected.filter((m) => {
+        const id = String(m.id);
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+      state.nextCursor = cursor || null;
+      state.hasMore = Boolean(state.nextCursor);
+      state.totalMessages = lastData && Number.isFinite(Number(lastData.total)) ? Number(lastData.total) : state.messages.length;
+      state.loadingList = false;
+      renderList();
+      if (silent) dom.messageList.scrollTop = keepScrollTop;
     } catch (error) {
       if (ticket !== state.listRequest) return;
       state.listError = error.message || '加载失败';
+      state.loadingList = false;
+      renderList();
+      if (silent) dom.messageList.scrollTop = keepScrollTop;
       if (!silent) showError(error, '加载失败');
-    } finally {
-      if (ticket === state.listRequest) {
-        state.loadingList = false;
-        renderList();
+    }
+  }
+
+  async function loadMoreMessages() {
+    if (state.loadingMore || state.loadingList || !state.hasMore || !state.nextCursor) return;
+    const ticket = state.listRequest;
+    const keepScrollTop = dom.messageList.scrollTop;
+    state.loadingMore = true;
+    renderList();
+    dom.messageList.scrollTop = keepScrollTop;
+    try {
+      const params = new URLSearchParams({ folder: state.folder, limit: '100' });
+      if (state.query) params.set('q', state.query);
+      params.set('cursor', state.nextCursor);
+      const data = await request(`/api/messages?${params.toString()}`);
+      if (ticket !== state.listRequest) { state.loadingMore = false; return; }
+      const incoming = data && Array.isArray(data.messages) ? data.messages : [];
+      const seen = new Set(state.messages.map((m) => String(m.id)));
+      for (const item of incoming) {
+        const id = String(item.id);
+        if (!seen.has(id)) {
+          state.messages.push(item);
+          seen.add(id);
+        }
       }
+      state.nextCursor = data && data.next_cursor ? data.next_cursor : null;
+      state.hasMore = Boolean(state.nextCursor);
+      state.totalMessages = data && Number.isFinite(Number(data.total)) ? Number(data.total) : state.messages.length;
+      state.loadingMore = false;
+      renderList();
+      dom.messageList.scrollTop = keepScrollTop;
+    } catch (error) {
+      state.loadingMore = false;
+      if (ticket === state.listRequest) {
+        renderList();
+        dom.messageList.scrollTop = keepScrollTop;
+      }
+      showError(error, '加载更多失败');
     }
   }
 
@@ -1985,6 +2055,7 @@
       case 'smtp-use-worker-pw': smtpUseWorkerPassword(button); break;
       case 'smtp-show-pw': toggleSmtpPassword(button); break;
       case 'download': downloadAttachment(button.dataset.attachmentId, button); break;
+      case 'load-more': loadMoreMessages(); break;
       case 'retry-list': loadMessages(); break;
       case 'retry-routing': loadRouting(); break;
       case 'rule-toggle': toggleRule(button); break;
