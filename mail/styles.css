@@ -482,6 +482,9 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .rules-list-collapse[open] .rl-close-text { display: inline; }
 .rules-list-collapse[open] .rl-open-text { display: none; }
 .rules-list-collapse .filter-rule-list { margin: 0 12px 12px; }
+.semantic-log-collapse { margin-bottom: 0; }
+.semantic-log-collapse .rule-list { margin: 0 12px 12px; }
+.semantic-log-collapse .rule-list > .rule-item:last-child { border-bottom: 0; }
 .filter-rule-card { padding: 12px 14px; border: 1px solid var(--line); background: var(--paper); }
 .filter-rule-card.disabled { opacity: .68; }
 .filter-rule-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }

@@ -1270,6 +1270,8 @@
       </div>`;
     const rulesListDetails = dom.routingContent.querySelector('details.rules-list-collapse');
     if (rulesListDetails) rulesListDetails.addEventListener('toggle', () => { state.rulesListOpen = rulesListDetails.open; });
+    const semanticLogDetails = dom.routingContent.querySelector('details.semantic-log-collapse');
+    if (semanticLogDetails) semanticLogDetails.addEventListener('toggle', () => { state.semanticLogOpen = semanticLogDetails.open; });
     dom.routingContent.querySelectorAll('form[data-form="smtp-config"] input[name="password"]').forEach((el) => { el.value = ''; });
     dom.routingPanel.scrollTop = scrollTop;
   }
@@ -1312,13 +1314,16 @@
         · <strong>可信发件人豁免</strong>：历史正常收到过 ${Number(cfg.trusted_sender_min_inbox) || 2} 封以上且从未进垃圾箱的发件人自动豁免，防误伤熟人。<br>
         · <strong>反馈自学习</strong>：你在详情页点「标为垃圾」→ B 模型自动学习为正样本；从「垃圾邮件」箱点「恢复」→ 强负样本纠错（模型不会再犯同类误判）。IMAP 双向同步的移动不会干扰学习。
       </div>
-      <div style="margin-top:12px">
-        <div class="route-note" style="margin-bottom:6px">最近语义判定记录（最多显示 8 条，仅记录经过语义层分析的收件箱候选邮件）：</div>
+      <details class="rules-list-collapse semantic-log-collapse" style="margin-top:14px" ${state.semanticLogOpen ? 'open' : ''}>
+        <summary class="rules-list-summary">
+          <span class="rules-list-summary-title"><span class="rules-list-caret" aria-hidden="true"></span>最近语义判定记录（最多显示 8 条${recent.length ? ` · 当前 ${recent.length} 条` : ''}）</span>
+          <span class="rules-list-summary-action"><span class="rl-open-text">点击展开</span><span class="rl-close-text">点击收起</span></span>
+        </summary>
         <div class="rule-list">${recent.length ? recent.map((r) => `<div class="rule-item">
           <div class="rule-address" style="min-width:0"><span class="badge ${r.spam ? 'ok' : 'off'}">${r.spam ? '自动拦截' : (r.trusted ? '豁免保留' : '保留')}</span> <strong>${Number(r.score).toFixed(1)} 分</strong> · ${esc(r.subject || '(无主题)')}<span class="route-note"> ${tsText(r.ts)} · ${esc(r.from || '')}</span></div>
           <div class="rule-target" title="${esc((r.reasons || []).join('；'))}">${esc((r.reasons || []).join('；') || '无命中词库特征')}</div>
         </div>`).join('') : '<div class="empty-state">暂无语义判定记录（新来信到达后自动记录）</div>'}</div>
-      </div>
+      </details>
     </div>`;
   }
 
@@ -1927,6 +1932,7 @@
         break;
       case 'routing':
         state.rulesListOpen = false;
+        state.semanticLogOpen = false;
         clearDetail();
         setView('routing');
         loadRouting();
